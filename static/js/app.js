@@ -365,8 +365,9 @@
   const recentAlert = (sym) => { const t = RECENT.get(sym); return t && Date.now() - t < 120000; };
 
   // Per-viewer preferences (this browser only). Everything is always kept in the alert centre.
+  // v2 (alert bar): pop-ups over the page only for CRITICAL by default; every alert shows in the bar at the bottom.
   const DEFAULT_PREFS = {
-    toastMin: "MEDIUM", notifyMin: "HIGH", sound: false, confirmedOnly: false,
+    v: 2, toastMin: "CRITICAL", notifyMin: "HIGH", soundMin: "LOW", sound: false, confirmedOnly: false,
     toast: { strategy_qualified: true, score_cross: true, breakout: true, rvol: true, feed: true, auth: true, data_error: true, token: true, refresh: true, sleep: true, watch_coiling: true, watch_pressing: true },
     soundKinds: { strategy_qualified: true, breakout: true, feed: true, auth: true, token: true, refresh: true, sleep: true },
   };
@@ -379,10 +380,34 @@
       if (store.get("rvolPopups") === "0") out.toast.rvol = false;
       if (store.get("confirmedOnly") === "1") out.confirmedOnly = true;
     }
+    if ((p.v || 1) < 2) { out.toastMin = "CRITICAL"; out.v = 2; out.migrated = true; }   // once: pop-ups move to the bar
     return out;
   }
   let PREFS = loadPrefs();
-  const savePrefs = () => store.set("alertPrefs", JSON.stringify(PREFS));
+  const savePrefs = () => { const { migrated, ...keep } = PREFS; store.set("alertPrefs", JSON.stringify(keep)); };
+  if (PREFS.migrated) savePrefs();
+  const popupRank = () => (PREFS.toastMin === "OFF" ? -1 : SEV_RANK[PREFS.toastMin] ?? 0);
+
+  // ---------- alert bar (bottom dock): collapsed = one line with the newest alert; open = the alert centre ----------
+  const DOCK = { open: store.get("dockOpen") === "1", height: Number(store.get("dockHeight")) || 0, dirty: true };
+  function dockBodyHeight() {
+    const h = window.innerHeight, def = Math.round(h * (window.innerWidth < 700 ? 0.6 : 0.45));
+    return Math.max(160, Math.min(Math.round(h * 0.85), DOCK.height || def));
+  }
+  function layoutDock() {
+    const body = $("alertCentre");
+    body.hidden = !DOCK.open;
+    $("dockGrip").hidden = !DOCK.open;
+    $("alertDock").classList.toggle("open", DOCK.open);
+    $("dockToggle").setAttribute("aria-expanded", String(DOCK.open));
+    if (DOCK.open) body.style.height = `${dockBodyHeight()}px`;
+    document.documentElement.style.setProperty("--dock-h", `${$("alertDock").offsetHeight}px`);   // page and toasts keep clear
+  }
+  function setDock(open) {
+    DOCK.open = open; store.set("dockOpen", open ? "1" : "0");
+    layoutDock();
+    if (open && DOCK.dirty) renderAlertCentre();
+  }
 
   const checksHtml = (a) => `<div class="checks">${Object.entries(a.confirmations).map(([k, ok]) => `<span class="${ok ? "ok" : "no"}">${ok ? "✓" : "✗"} ${k}</span>`).join("")}</div>`;
   const sevChip = (s) => `<span class="sev sev-${esc((s || "").toLowerCase())}">${esc(s)}</span>`;
@@ -423,6 +448,8 @@
   const alertSource = (f) => (f.day && f.day !== TODAY ? (historyRows || []) : [...ALERTS.values()])
     .sort((a, b) => (b.ts || "").localeCompare(a.ts || "") || b.id - a.id);      // newest event first
   function renderAlertCentre() {
+    if (!DOCK.open) { DOCK.dirty = true; return; }              // closed: render when opened
+    DOCK.dirty = false;
     const f = filters();
     const src = alertSource(f);
     const rows = src.filter((a) => matches(a, f));
@@ -438,8 +465,24 @@
     $("alertBadgeText").textContent = total
       ? [c.CRITICAL ? `${c.CRITICAL} critical` : "", c.HIGH ? `${c.HIGH} high` : "", `${total} unread`].filter(Boolean).join(" · ") : "no new alerts";
     $("alertBadge").className = `badge-btn ${c.CRITICAL ? "crit" : c.HIGH ? "high" : ""}`;
-    const tabN = document.querySelector('#tabs button[data-tab="alerts"] .n');
-    if (tabN) tabN.textContent = total;
+    $("dockCounts").innerHTML = total
+      ? `${c.CRITICAL ? `<span class="dc-sev">${sevChip("CRITICAL")} ${c.CRITICAL}</span>` : ""}${c.HIGH ? `<span class="dc-sev">${sevChip("HIGH")} ${c.HIGH}</span>` : ""}<span class="muted">${num(total, 0)} unread</span>`
+      : '<span class="muted">all read</span>';
+  }
+  function tickerHtml(a) {
+    const who = a.symbol ? `${symLink(a.symbol)}${seriesTag(a.series)}` : `<b>${esc(a.sector || "")}</b>`;
+    return `<span class="muted ttime">${esc((a.time || "").slice(0, 8))}</span> ${sevChip(a.severity)} ${who} <b>${esc(stratName(a) || kindLabel(a))}</b> <span class="ttext">${esc((a.text || "").slice(0, 240))}</span>`;
+  }
+  function tick(a, flash = true) {                // the newest alert in the bar, flashing in its severity colour
+    const el = $("dockTicker");
+    el.innerHTML = tickerHtml(a);
+    el.className = `dock-ticker sev-t-${(a.severity || "").toLowerCase()}`;
+    if (flash) { void el.offsetWidth; el.classList.add("flash"); }
+  }
+  function showLatest() {
+    let newest = null;
+    for (const a of ALERTS.values()) if (!newest || (a.ts || "") > (newest.ts || "") || ((a.ts || "") === (newest.ts || "") && a.id > newest.id)) newest = a;
+    if (newest) tick(newest, false);
   }
   async function syncToday() {
     if (!TODAY) return;
@@ -448,7 +491,7 @@
       ALERTS.clear();
       list.forEach((a) => ALERTS.set(a.id, a));
     } catch {}
-    renderAlertCentre(); renderBadge();
+    renderAlertCentre(); renderBadge(); showLatest();
   }
   async function loadHistory() {
     const f = filters();
@@ -503,8 +546,9 @@
     const rank = SEV_RANK[a.severity] ?? 3;
     if (!isSystem(a) && a.symbol && rank <= 2) RECENT.set(a.symbol, Date.now());
     const confirmedOk = !(a.kind === "breakout" && PREFS.confirmedOnly && !a.confirmed);
-    if (PREFS.toast[a.kind] && confirmedOk && rank <= SEV_RANK[PREFS.toastMin]) showToast(a);
-    if (PREFS.sound && audioCtx && PREFS.soundKinds[a.kind] && confirmedOk) beep(a);
+    tick(a);                                                  // always: the bar shows the newest alert
+    if (PREFS.toast[a.kind] && confirmedOk && rank <= popupRank()) showToast(a);
+    if (PREFS.sound && audioCtx && PREFS.soundKinds[a.kind] && confirmedOk && rank <= (SEV_RANK[PREFS.soundMin] ?? 3)) beep(a);
     if (document.hidden) {
       unseen++;
       document.title = `(${unseen}) Alerts — Intraday Screener`;
@@ -540,8 +584,12 @@
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     o.connect(g).connect(audioCtx.destination); o.start(t0); o.stop(t0 + dur + 0.05);
   }
-  function beep(a) {
+  let lastBeep = 0;
+  function beep(a, force = false) {
     if (!audioCtx) return;
+    const now = Date.now();                       // a burst of alerts gives one beep, not a buzz (CRITICAL always sounds)
+    if (!force && a.severity !== "CRITICAL" && now - lastBeep < 2500) return;
+    lastBeep = now;
     try {
       if (a.severity === "CRITICAL") { tone(330, 0, 0.25); tone(330, 0.32, 0.25); }
       else tone(a.direction === "down" ? 440 : 880, 0, 0.35);
@@ -550,21 +598,60 @@
   async function unlockAudio() {
     try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); await audioCtx.resume(); } catch {}
   }
-  const renderSoundBtn = () => { $("soundToggle").textContent = PREFS.sound && audioCtx ? "🔊 Sound on" : "🔇 Sound off"; };
-  $("soundToggle").addEventListener("click", async () => {
+  const renderSoundBtn = () => {
+    const on = PREFS.sound && audioCtx, waiting = PREFS.sound && !audioCtx;
+    $("soundToggle").textContent = on ? "🔊 Sound on" : "🔇 Sound off";
+    $("dockSound").innerHTML = on ? '🔊<span class="lbl"> Sound on</span>'
+      : waiting ? '🔇<span class="lbl"> Click anywhere for sound</span>' : '🔇<span class="lbl"> Sound off</span>';
+    $("dockSound").classList.toggle("waiting", !!waiting);
+  };
+  async function toggleSound() {
     if (PREFS.sound && audioCtx) PREFS.sound = false;
-    else { await unlockAudio(); PREFS.sound = true; beep({ severity: "MEDIUM" }); }
+    else { await unlockAudio(); PREFS.sound = true; beep({ severity: "MEDIUM" }, true); }
     savePrefs(); renderSoundBtn();
-  });
+  }
+  $("soundToggle").addEventListener("click", toggleSound);
+  $("dockSound").addEventListener("click", (e) => { e.stopPropagation(); toggleSound(); });
+  // Browsers only allow sound after a click on the page. If sound was on before a reload, the first click or key
+  // anywhere switches it back on, so alerts sound again without looking for the button.
+  if (PREFS.sound) {
+    const rearm = async (e) => {
+      if (audioCtx || (e.target && e.target.closest && e.target.closest("#soundToggle, #dockSound"))) return;
+      await unlockAudio(); renderSoundBtn();
+    };
+    document.addEventListener("pointerdown", rearm, { once: true, capture: true });
+    document.addEventListener("keydown", rearm, { once: true, capture: true });
+  }
   $("enableAlerts").addEventListener("click", async () => {
-    await unlockAudio(); PREFS.sound = true; savePrefs(); beep({ severity: "MEDIUM" });
+    await unlockAudio(); PREFS.sound = true; savePrefs(); beep({ severity: "MEDIUM" }, true);
     if ("Notification" in window && Notification.permission === "default") { try { await Notification.requestPermission(); } catch {} }
     renderSoundBtn();
     $("enableAlerts").textContent = "Alerts on"; $("enableAlerts").classList.remove("primary");
   });
   renderSoundBtn();
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { unseen = 0; document.title = "Intraday Screener"; } });
-  $("alertBadge").addEventListener("click", () => { $("afUnacked").checked = true; loadHistory(); $("alertCentre").scrollIntoView({ behavior: "smooth" }); });
+  $("alertBadge").addEventListener("click", () => { $("afUnacked").checked = true; setDock(true); loadHistory(); });
+  $("dockToggle").addEventListener("click", () => setDock(!DOCK.open));
+  $("dockTicker").addEventListener("click", (e) => { if (!e.target.closest("a.sym")) setDock(true); });
+  $("dockGrip").addEventListener("pointerdown", (e) => {
+    const grip = e.currentTarget, barH = $("alertDock").offsetHeight - $("alertCentre").offsetHeight;
+    grip.setPointerCapture(e.pointerId);
+    const move = (ev) => { DOCK.height = window.innerHeight - ev.clientY - barH; layoutDock(); };
+    const up = () => { grip.removeEventListener("pointermove", move); store.set("dockHeight", String(Math.round(dockBodyHeight()))); };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", up, { once: true });
+    e.preventDefault();
+  });
+  window.addEventListener("resize", layoutDock);
+  // A toggles the alerts, Esc closes them (after the stock detail or a dialog, which close first)
+  document.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target;
+    if (t && (t.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName))) return;
+    if (e.key === "a" || e.key === "A") setDock(!DOCK.open);
+    else if (e.key === "Escape" && DOCK.open && $("detail").hidden && $("alertSettings").hidden) setDock(false);
+  });
+  layoutDock();
 
   // ---------- acknowledgement ----------
   async function postAck(body) {
@@ -600,13 +687,16 @@
 
   // ---------- settings ----------
   function openSettings() {
-    const sevSelect = (id, val) => `<select id="${id}">${SEV.map((s) => `<option ${s === val ? "selected" : ""}>${s}</option>`).join("")}</select>`;
+    const sevSelect = (id, val, off) => `<select id="${id}">${SEV.map((s) => `<option ${s === val ? "selected" : ""}>${s}</option>`).join("")}${off ? `<option value="OFF" ${val === "OFF" ? "selected" : ""}>nothing (off)</option>` : ""}</select>`;
     const perm = "Notification" in window ? Notification.permission : "unsupported";
     $("asBody").innerHTML = `
-      <p>Toast pop-ups for alerts of ${sevSelect("asToastMin", PREFS.toastMin)} or higher. Desktop notifications, while this tab is in the
+      <p>Every alert appears in the <b>alert bar</b> at the bottom of the page (it flashes; click it or press <kbd>A</kbd> to open the alert centre).
+        Pop-ups over the page, in addition, for ${sevSelect("asToastMin", PREFS.toastMin, true)} or higher.
+        Sound for ${sevSelect("asSoundMin", PREFS.soundMin)} or higher, for the types ticked below; it plays whether the bar is open or closed, at most one beep every 2.5 s (CRITICAL always).</p>
+      <p>Desktop notifications, while this tab is in the
         background, for ${sevSelect("asNotifyMin", PREFS.notifyMin)} or higher <span class="muted">(browser permission: ${esc(perm)}${perm === "default" ? ", use “Enable sound &amp; notifications”" : ""})</span>.</p>
       <p><label><input type="checkbox" id="asConfirmed" ${PREFS.confirmedOnly ? "checked" : ""}> Breakouts: only confirmed ones pop up, notify or sound</label></p>
-      <table class="xtable"><thead><tr><th>Alert type</th><th>Toast</th><th>Sound</th><th>Severity (server)</th></tr></thead><tbody>
+      <table class="xtable"><thead><tr><th>Alert type</th><th>Pop-up</th><th>Sound</th><th>Severity (server)</th></tr></thead><tbody>
       ${Object.entries(KINDS).map(([k, [label, cat]]) => `<tr><td>${esc(label)} ${cat === "system" ? '<span class="tag systag">SYSTEM</span>' : ""}</td>
         <td><input type="checkbox" data-pref="toast" data-kind="${esc(k)}" ${PREFS.toast[k] ? "checked" : ""}></td>
         <td><input type="checkbox" data-pref="soundKinds" data-kind="${esc(k)}" ${PREFS.soundKinds[k] ? "checked" : ""}></td>
@@ -619,6 +709,7 @@
   $("asBody").addEventListener("change", (e) => {
     const el = e.target;
     if (el.id === "asToastMin") PREFS.toastMin = el.value;
+    else if (el.id === "asSoundMin") PREFS.soundMin = el.value;
     else if (el.id === "asNotifyMin") PREFS.notifyMin = el.value;
     else if (el.id === "asConfirmed") PREFS.confirmedOnly = el.checked;
     else if (el.dataset.pref) PREFS[el.dataset.pref][el.dataset.kind] = el.checked;
@@ -634,7 +725,8 @@
       strategy_name: "Strong Momentum", direction: "up",
       text: "Test alert: Strong Momentum all gates passed. Cumulative RVOL 2.8x; Sector RS +0.42; Stock vs sector +0.76; MACD histogram positive; price 0.35% above VWAP." };
     showToast(sample);
-    if (PREFS.sound && audioCtx) beep(sample);
+    tick(sample);
+    if (PREFS.sound && audioCtx) beep(sample, true);
     if ("Notification" in window && Notification.permission === "granted") {
       try { new Notification("[HIGH] SAMPLE · Strong Momentum", { body: "Desktop notifications are working." }); } catch {}
     }
@@ -650,7 +742,7 @@
 
   function renderLegend(c) {
     $("legend").innerHTML = `
-      <p><strong>Alert centre.</strong> Every alert is created on the server when something <em>changes</em> (a stock qualifies or stops qualifying, a score or RVOL crosses a threshold, RS turns positive, a MACD cross, a VWAP reclaim or loss, a breakout, a volume spike, the feed going down or stale, a data failure), never on a page refresh. It is saved in the database with the values that triggered it and a unique key, so a restart neither loses nor repeats it. Severity is an operational priority (CRITICAL feed or system problems, HIGH strong setups, MEDIUM indicator events, LOW information), not a prediction. Indicator alerts cover candidates and stocks scoring at least ${CFG.alert_watch_min ?? 50}, with a per-stock cooldown. <em>Alert settings</em> chooses what pops up as a toast, plays a sound (off until you switch it on) or sends a desktop notification while the tab is in the background; the centre always keeps everything. Filter, acknowledge, or pick a date to see older days. Alerts are informational and need your own check: they are not buy or sell instructions.</p>
+      <p><strong>Alert centre.</strong> Every alert is created on the server when something <em>changes</em> (a stock qualifies or stops qualifying, a score or RVOL crosses a threshold, RS turns positive, a MACD cross, a VWAP reclaim or loss, a breakout, a volume spike, the feed going down or stale, a data failure), never on a page refresh. It is saved in the database with the values that triggered it and a unique key, so a restart neither loses nor repeats it. Severity is an operational priority (CRITICAL feed or system problems, HIGH strong setups, MEDIUM indicator events, LOW information), not a prediction. Indicator alerts cover candidates and stocks scoring at least ${CFG.alert_watch_min ?? 50}, with a per-stock cooldown. Every alert appears in the <em>alert bar</em> at the bottom of the page, which shows the newest one and flashes; click it or press <kbd>A</kbd> to open the full alert centre, and <kbd>Esc</kbd> or <kbd>A</kbd> to close it (drag its top edge to resize). <em>Alert settings</em> chooses what also pops up over the page (by default only CRITICAL feed and system problems), plays a sound (off until you switch it on; it plays with the bar open or closed) or sends a desktop notification while the tab is in the background; the centre always keeps everything. Filter, acknowledge, or pick a date to see older days. Alerts are informational and need your own check: they are not buy or sell instructions.</p>
       <p><strong>Strategies (tabs).</strong> After the hard filters, every stock with intraday indicators is checked against three independent strategies, each with its own gates (all thresholds in <code>config.STRATEGIES</code>): <em>Strong Momentum</em> (MOM), <em>Early Breakout</em> (BRK) and <em>Sector Leaders</em> (LDR). A stock can qualify for several. A gate whose data is missing blocks the strategy and is shown as “?”. Click any symbol to see every gate with its value.</p>
       <p><strong>Setup score (0–100).</strong> Cumulative RVOL ${c.score_weights.cum_rvol}, stock vs sector ${c.score_weights.vs_sector}, sector vs Nifty ${c.score_weights.sector_rs}, MACD ${c.score_weights.macd}, VWAP position and slope ${c.score_weights.vwap}, ADX and direction ${c.score_weights.adx}, RSI ${c.score_weights.rsi}, EMA alignment ${c.score_weights.ema}. Each part is a clamped linear scale, so no single value can dominate. Missing parts are left out and the score is points ÷ the points that could be scored (shown as “/85” when below 100). Labels: ${c.score_labels.map(([f, n]) => `${n} ≥ ${f}`).join(", ")}; with fewer than ${c.score_min_denominator} scorable points the label is withheld. <strong>It ranks setups; it is not a probability of profit.</strong></p>
       <p><strong>Candidate lifecycle.</strong> <span class="st new">NEW</span> for ${c.candidate.new_min} min after qualifying, then active; <span class="st weakening">weakening</span> when it stops qualifying; <span class="st removed">removed</span> after ${c.candidate.grace_min} more minutes without requalifying (shown greyed for ${c.candidate.removed_min} min). A change must hold ${c.candidate.confirm_s} s to count. Every change is listed under “Candidate changes” and saved in the database.</p>
@@ -685,19 +777,17 @@
     }
     const ordered = Object.values(META).sort((a, b) => a.order - b.order);
     const tabs = [["all", "All candidates"], ...ordered.filter((m) => m.enabled).map((m) => [m.short, m.name]),
-      ["votes", "Bullish / Bearish (votes)"], ["alerts", "Alert history"], ...(s.watch ? [["watch", "Breakout watch"]] : []),
+      ["votes", "Bullish / Bearish (votes)"], ...(s.watch ? [["watch", "Breakout watch"]] : []),
       ...(s.news ? [["news", "World news"]] : [])];
     if (s.news) counts.news = s.news.count;
     if (s.watch) counts.watch = s.watch.count;
     if (!tabs.some(([k]) => k === TAB)) TAB = "all";
-    const unread = [...ALERTS.values()].filter((a) => !a.acknowledged).length;
-    const tabHtml = tabs.map(([k, name]) => `<button role="tab" data-tab="${k}" aria-selected="${k === TAB}">${esc(name)}${k === "votes" ? "" : `<span class="n">${k === "alerts" ? unread : counts[k] || 0}</span>`}</button>`).join("");
+    const tabHtml = tabs.map(([k, name]) => `<button role="tab" data-tab="${k}" aria-selected="${k === TAB}">${esc(name)}${k === "votes" ? "" : `<span class="n">${counts[k] || 0}</span>`}</button>`).join("");
     if ($("tabs")._html !== tabHtml) { $("tabs").innerHTML = tabHtml; $("tabs")._html = tabHtml; }
-    const votes = TAB === "votes", alertsTab = TAB === "alerts", newsTab = TAB === "news", watchTab = TAB === "watch";
-    $("votesGrid").hidden = !votes; $("candWrap").hidden = votes || alertsTab || newsTab || watchTab;
-    $("candLogPanel").hidden = votes || alertsTab || newsTab || watchTab;
+    const votes = TAB === "votes", newsTab = TAB === "news", watchTab = TAB === "watch";
+    $("votesGrid").hidden = !votes; $("candWrap").hidden = votes || newsTab || watchTab;
+    $("candLogPanel").hidden = votes || newsTab || watchTab;
     $("rowFilters").hidden = newsTab || watchTab;         // the table filters don't apply to these tabs
-    placeAlertCentre(alertsTab);
     if (window.NewsTab) {
       if (newsTab) { window.NewsTab.show($("newsTab")); window.NewsTab.updated(s.news && s.news.updated); } else window.NewsTab.hide();
     }
@@ -706,7 +796,6 @@
     }
     if (watchTab) { $("tabNote").textContent = "A heads-up before a possible breakout: stocks coiling under or pressing a resistance level, and how often a breakout followed. Not a buy signal."; return; }
     if (newsTab) { $("tabNote").textContent = "Economic news from public feeds, updated on a schedule. Headlines open on the publisher's site."; return; }
-    if (alertsTab) { $("tabNote").textContent = "Every alert of the day (or pick a date). The same alert centre is also below the tables."; return; }
     if (votes) { $("tabNote").textContent = "The original view: bullish/bearish by directional votes (score out of " + SCORE_MAX + ")."; return; }
     const key = keyOf(TAB);
     $("tabNote").innerHTML = TAB === "all"
@@ -737,13 +826,6 @@
     TAB = b.dataset.tab; store.set("tab", TAB);
     if (lastState) renderScan(lastState);
   });
-  const alertHome = document.createComment("alert centre home");
-  $("alertCentre").before(alertHome);
-  function placeAlertCentre(inTab) {
-    const el = $("alertCentre");
-    if (inTab && el.parentElement !== $("alertTabSlot")) { $("alertTabSlot").appendChild(el); el.classList.remove("panel"); }
-    if (!inTab && el.parentElement === $("alertTabSlot")) { alertHome.after(el); el.classList.add("panel"); }
-  }
 
   // ---------- filters (sector, strategy, score, RVOL, direction) ----------
   let FILT = {};

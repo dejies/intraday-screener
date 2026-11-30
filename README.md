@@ -165,12 +165,14 @@ The server listens on your machine only (`127.0.0.1`).
 
 **In the browser:**
 
-1. Click **Enable sound & notifications** once, and allow notifications if the browser asks. Sound
-   stays off until you do this (or click **Sound**) after each page load, because browsers block autoplay.
-2. Click **Test alert**: a toast should appear at the bottom right, with a beep if sound is on, plus a
-   desktop notification if the tab is in the background.
-3. Open **Alert settings** to choose which alert types pop up as a toast, play a sound or notify, and the
-   minimum severity for each. *Breakouts: only confirmed ones* is recommended in all-NSE mode.
+1. Click **Enable sound & notifications** once, and allow notifications if the browser asks. Browsers
+   block sound until you click the page: after a reload, the first click anywhere switches it back on (the
+   alert bar says *Click anywhere for sound* until then).
+2. Click **Test alert**: it appears in the **alert bar** at the bottom and as a pop-up, with a beep if
+   sound is on, plus a desktop notification if the tab is in the background.
+3. Open **Alert settings** to choose which alert types also pop up over the page (by default only
+   CRITICAL feed / system problems), play a sound or notify, and the minimum severity for each.
+   *Breakouts: only confirmed ones* is recommended in all-NSE mode.
 4. Leave the tab open. The server pushes changes over a WebSocket about once a second (the
    **live push** badge); if that connection drops, the page polls every 3 s until it's back. Only
    changed cells are redrawn, so a row you've selected stays selected. Click any row or symbol for the
@@ -433,10 +435,10 @@ python history.py status --symbol TCS            # one symbol with exact candle 
 | **Header** | market phase and IST clock, NIFTY 50 level and change, breadth, *live push* / *polling* badge, Dhan feed state and last tick (live-feed mode), DATA STALE / FEED DISCONNECTED, 🔔 unread alerts |
 | **Sector strength** | each sector's index value (where it has one), day %, RS vs NIFTY 50 for 5/15/30/60 min and the day, state and rank. Sortable |
 | **Filter bar** | sector, strategy, minimum setup score, minimum Day RVOL, **Chg % from … to …** (change today vs the previous close), direction (vote bias). Applies to the candidate and vote tables. The Chg % band is checked on the server across every stock before the tables are cut to their row limit, and saved as a setting (`TABLE_CHG_PCT_MIN` / `MAX`); the others are remembered in this browser and filter the rows already on the page |
-| **Tabs** | All candidates · Strong Momentum · Early Breakout · Sector Leaders · Bullish / Bearish (votes) · Alert history |
+| **Tabs** | All candidates · Strong Momentum · Early Breakout · Sector Leaders · Bullish / Bearish (votes) · Breakout watch · World news |
 | **Tables** | click a header to sort (again to reverse, a third time for the default order); rows are updated in place, NEW / weakening / removed candidates are marked, rows with a fresh alert are highlighted |
 | **Stock detail** (click a row) | 1m / 5m / 15m candles with VWAP, EMA 9 / 20, opening range and PDH / PDL lines, volume, MACD, RSI and ADX panels with a crosshair readout; quote; every strategy gate and score component; stock vs sector vs NIFTY returns per horizon; RVOL with its baseline; indicators; levels; today's alerts for the stock; data quality. Link to it with `#stock=SYMBOL` |
-| **Alert centre** | below the tables and as the *Alert history* tab (see [Alert centre](#alert-centre)) |
+| **Alert bar** (bottom of the page) | the newest alert in one line, flashing in its severity colour, with the unread counts; click it, the 🔔 badge or press <kbd>A</kbd> to open the alert centre, <kbd>Esc</kbd> or <kbd>A</kbd> to close it, drag its top edge to resize (see [Alert centre](#alert-centre)) |
 | **Settings** (`/settings`) | see below |
 | **Backtests** (`/backtests`) | saved `backtest.py` runs: variants in-sample vs out-of-sample, equity curve, breakdowns, trades (see [Backtesting](#backtesting)) |
 
@@ -561,12 +563,17 @@ repeats an alert.
 - **Noise control:** indicator alerts cover only candidates and stocks with a setup score of at least 50,
   fire on a rising edge with a re-arm level (e.g. RVOL must fall below 2.0× before a second 2.5× alert),
   and have a per-stock cooldown. Repeated data failures fold into one alert with a count.
-- **Alert centre panel:** filter by severity, setups vs system, strategy, symbol and date (older days come
-  from the database), show only unacknowledged ones, and acknowledge one or all shown. The 🔔 header badge
-  counts unread CRITICAL and HIGH alerts. System alerts are grey with a SYSTEM tag.
-- **Toasts, sound, notifications:** chosen per alert type in *Alert settings* (stored in this browser).
-  Sound is off until you switch it on. Notifications need your permission and are sent while the tab is
-  in the background.
+- **Alert bar and centre:** every alert goes to the bar at the bottom of the page, which shows the newest
+  one and stays out of the way when closed. Open it (click, 🔔 badge or <kbd>A</kbd>) for the alert centre:
+  filter by severity, setups vs system, strategy, symbol and date (older days come from the database),
+  show only unacknowledged ones, and acknowledge one or all shown. Its open / closed state and height are
+  remembered. The 🔔 header badge counts unread CRITICAL and HIGH alerts. System alerts are grey with a
+  SYSTEM tag.
+- **Pop-ups, sound, notifications:** chosen per alert type and minimum severity in *Alert settings*
+  (stored in this browser). Pop-ups over the page are for CRITICAL only by default (or *nothing*). Sound
+  is off until you switch it on; it plays whether the bar is open or closed, at most one beep every 2.5 s
+  in a burst (CRITICAL always). Notifications need your permission and are sent while the tab is in the
+  background.
 - **From the terminal:** `.venv/bin/python history.py alerts --days 1 --severity HIGH CRITICAL --unacked`
 
 Every rule, threshold and example is in

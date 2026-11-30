@@ -19,7 +19,7 @@
   <span id="breadth" class="badge" hidden></span>
   <span id="updated" class="muted"></span>
   <div class="controls">
-    <button id="alertBadge" class="badge-btn" title="Unacknowledged alerts: open the alert centre">🔔 <span id="alertBadgeText">no new alerts</span></button>
+    <button id="alertBadge" class="badge-btn" title="Unacknowledged alerts: open the alert bar at the bottom (A)">🔔 <span id="alertBadgeText">no new alerts</span></button>
     <button id="soundToggle" title="Sound stays off until you switch it on (browsers block autoplay)">🔇 Sound off</button>
     <button id="alertSettingsBtn" title="Which alert types pop up, play a sound or notify">Alert settings</button>
     <a class="btnlink" href="/settings" title="Strategies, thresholds, filters, alerts and refresh intervals">Settings</a>
@@ -56,7 +56,6 @@
       <span id="fInfo" class="muted"></span>
     </div>
     <nav class="tabs" role="tablist" id="tabs"></nav>
-    <div id="alertTabSlot"></div>
     <div id="watchTab" hidden></div>
     <div id="newsTab" hidden></div>
     <p id="tabNote" class="muted" style="margin:0 0 8px"></p>
@@ -77,22 +76,6 @@
       <h2><span class="dot bear"></span>Bearish <span id="bearCount" class="count"></span></h2>
       <div class="table-wrap"><table id="bearTable"></table></div>
     </div>
-  </section>
-
-  <section class="panel" id="alertCentre">
-    <h2>Alert centre <span id="alertCount" class="count"></span></h2>
-    <div class="afilters">
-      <span id="afSev"></span>
-      <select id="afCategory" title="Trading setups or feed / system alerts">
-        <option value="">Setups &amp; system</option><option value="setup">Trading setups</option><option value="system">Feed &amp; system</option></select>
-      <select id="afStrategy"><option value="">All strategies</option></select>
-      <input id="afSymbol" type="text" placeholder="Symbol" size="10" autocomplete="off" spellcheck="false">
-      <input id="afDay" type="date" title="Alert history for another day (saved in the database)">
-      <label><input type="checkbox" id="afUnacked"> Unacknowledged only</label>
-      <button id="ackShown" title="Acknowledge every alert matching these filters">Acknowledge shown</button>
-    </div>
-    <p class="muted" id="alertDisclaimer" style="margin:0 0 8px"></p>
-    <div class="table-wrap" style="max-height:520px; overflow-y:auto"><table id="alertTable"></table></div>
   </section>
 
   <details class="panel">
@@ -128,6 +111,31 @@
     <div class="modal-actions"><button id="asClose" class="primary">Done</button></div>
   </div>
 </div>
+
+<aside id="alertDock" class="dock" aria-label="Alerts">
+  <div id="dockGrip" class="dock-grip" title="Drag to resize" hidden></div>
+  <div class="dock-bar">
+    <button id="dockToggle" class="dock-toggle" aria-expanded="false" aria-controls="alertCentre" title="Open or close the alerts (keyboard: A)"><span class="chev">▲</span> Alerts</button>
+    <span id="dockCounts" class="dock-counts"></span>
+    <div id="dockTicker" class="dock-ticker" title="The newest alert: click to open the alerts"><span class="muted">No alerts yet today.</span></div>
+    <button id="dockSound" class="dock-sound" title="Sound plays for new alerts whether this bar is open or closed">🔇 Sound off</button>
+  </div>
+  <section id="alertCentre" class="dock-body" hidden>
+    <div class="afilters">
+      <strong>Alert centre</strong> <span id="alertCount" class="count"></span>
+      <span id="afSev"></span>
+      <select id="afCategory" title="Trading setups or feed / system alerts">
+        <option value="">Setups &amp; system</option><option value="setup">Trading setups</option><option value="system">Feed &amp; system</option></select>
+      <select id="afStrategy"><option value="">All strategies</option></select>
+      <input id="afSymbol" type="text" placeholder="Symbol" size="10" autocomplete="off" spellcheck="false">
+      <input id="afDay" type="date" title="Alert history for another day (saved in the database)">
+      <label><input type="checkbox" id="afUnacked"> Unacknowledged only</label>
+      <button id="ackShown" title="Acknowledge every alert matching these filters">Acknowledge shown</button>
+    </div>
+    <p class="muted" id="alertDisclaimer" style="margin:0 0 6px"></p>
+    <div class="table-wrap dock-table"><table id="alertTable"></table></div>
+  </section>
+</aside>
 
 <div id="toasts" class="toasts" aria-live="polite"></div>
 
