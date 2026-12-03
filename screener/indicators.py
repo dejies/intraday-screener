@@ -448,6 +448,30 @@ def slot_rvol_by_candle(g: _VolumeGrid, now: datetime, interval_min: int, min_se
     return out
 
 
+def slot_baseline(candles: pd.DataFrame, days, lookback: int = 20,
+                  min_sessions: int = 10) -> tuple[pd.Series, dict]:
+    """"Usual" volume for every candle of `days`: the average volume of the same time slot over the
+    `lookback` sessions before that candle's day, the baseline of same-slot RVOL (a session that
+    traded but has no candle in the slot counts as 0, as in slot_rvol). Works for any candle size,
+    since the slot is the candle's start minute. Returns (usual volume aligned with `candles`, NaN
+    where unavailable; {day: past sessions found}). Fewer than `min_sessions` sessions -> NaN."""
+    out = pd.Series(np.nan, index=candles.index if candles is not None else None, dtype=float)
+    found: dict = {}
+    if candles is None or candles.empty:
+        return out, found
+    vals = out.to_numpy(copy=True)
+    for d in days:
+        g = _VolumeGrid(candles, d, lookback)
+        n = len(g.days)
+        found[d] = n
+        if n < max(min_sessions, 1):
+            continue
+        usual = np.bincount(g.minute[g.prev], weights=g.volume[g.prev], minlength=24 * 60) / n
+        idx = np.flatnonzero(g.today)
+        vals[idx] = usual[g.minute[idx]]
+    return pd.Series(vals, index=candles.index), found
+
+
 def volume_rvols(intraday: pd.DataFrame, session_day, now: datetime, interval_min: int,
                  lookback: int = 20, min_sessions: int = 10) -> tuple[dict | None, dict | None, np.ndarray | None]:
     """(cumulative_rvol, slot_rvol, same-slot RVOL of each completed candle today) from one grid."""

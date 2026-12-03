@@ -438,7 +438,7 @@ python history.py status --symbol TCS            # one symbol with exact candle 
 | **Tabs** | All candidates · Strong Momentum · Early Breakout · Sector Leaders · Bullish / Bearish (votes) · Breakout watch · World news |
 | **Announcements** | floating window, bottom right: NSE corporate filings labelled bullish / bearish, one card per stock; **N** opens / closes it ([details](#announcements-window-nse-corporate-filings)) |
 | **Tables** | click a header to sort (again to reverse, a third time for the default order); rows are updated in place, NEW / weakening / removed candidates are marked, rows with a fresh alert are highlighted |
-| **Stock detail** (click a row) | 1m / 5m / 15m candles with VWAP, EMA 9 / 20, opening range and PDH / PDL lines, volume, MACD, RSI and ADX panels with a crosshair readout; quote; every strategy gate and score component; stock vs sector vs NIFTY returns per horizon; RVOL with its baseline; indicators; levels; today's alerts for the stock; data quality. Link to it with `#stock=SYMBOL` |
+| **Stock detail** (click a row) | 1m / 5m / 15m candles with VWAP, EMA 9 / 20, opening range and PDH / PDL lines, volume with a *usual volume* line (RVOL baseline), MACD, RSI and ADX panels with a crosshair readout; quote; every strategy gate and score component; stock vs sector vs NIFTY returns per horizon; RVOL with its baseline; indicators; levels; today's alerts for the stock; data quality. Link to it with `#stock=SYMBOL` |
 | **Alert bar** (bottom of the page) | the newest alert in one line, flashing in its severity colour, with the unread counts; click it, the 🔔 badge or press <kbd>A</kbd> to open the alert centre, <kbd>Esc</kbd> or <kbd>A</kbd> to close it, drag its top edge to resize (see [Alert centre](#alert-centre)) |
 | **Settings** (`/settings`) | see below |
 | **Backtests** (`/backtests`) | saved `backtest.py` runs: variants in-sample vs out-of-sample, equity curve, breakdowns, trades (see [Backtesting](#backtesting)) |
@@ -446,6 +446,23 @@ python history.py status --symbol TCS            # one symbol with exact candle 
 The chart's indicators are calculated on the server from completed candles (the browser only draws
 them), so the chart and the tables never disagree. In live-feed mode the table's VWAP is the
 exchange's; the chart's VWAP comes from the candles, and the panel says so.
+
+**Usual volume line (RVOL).** The volume panel's line is the average volume of the same time slot
+over the previous `RVOL_LOOKBACK_SESSIONS` (20) sessions: the baseline of the table's *RVOL 5m*. A bar
+above the line has RVOL above 1×; bars at or above `CANDLE_RVOL_THRESHOLD` (2×) are drawn solid, and
+the crosshair readout gives the exact value ("RVOL 2.3× (usual 12,345)", "so far" on the forming
+candle). On the 5-min chart it equals the table's 5m RVOL. The 1- and 15-min charts use their own
+slots, so the busy first minute is compared with past first minutes, not with a fifth of the first
+5-min candle. With fewer than `RVOL_MIN_SESSIONS` past sessions in the data the line is left out and
+the note under the buttons says why.
+
+**When the chart updates.** The chart reloads itself a few seconds (`DEEP_SETTLE_SECONDS`) after each
+of its candles closes: every minute on 1m, every 5 minutes on 5m, every 15 on 15m, for any stock,
+whether or not it is in the table. It doesn't move between closes, because it doesn't follow the
+live ticks; the price in the panel's header refreshes about every 10 seconds. Each reload is one Dhan
+candle request (a reload within 15 s of another reuses it). The first time a stock's 1-min chart is
+opened, about five weeks of its 1-min candles are fetched once (one request) and kept in the database
+for the usual-volume line.
 
 ### Settings page
 
