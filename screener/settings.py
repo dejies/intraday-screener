@@ -26,7 +26,7 @@ GATES = {
 }
 GROUPS = ["Universe and session", "Strategies", "Setup score", "Hard filters and votes", "Indicators and timeframes",
           "Candidates", "Alerts", "Refresh intervals", "Access token", "Dashboard", "World news", "Breakout watch",
-          "Announcements"]
+          "Announcements", "Stock list"]
 
 
 def F(key, label, type_, group, **kw) -> dict:
@@ -238,6 +238,18 @@ def _fields() -> list[dict]:
                "weaker ones still show in the window"),
         F("ANNOUNCE_PRICE_BAND", "Alert only for stocks inside the price band (Min / Max price)", "bool", GROUPS[12]),
         F("ANNOUNCE_KEEP_DAYS", "Keep announcements for (days)", "int", GROUPS[12], min=1, max=90),
+        F("STOCKLIST_UPDATE_ENABLED", "Update the stock list (watchlist.csv) every day", "bool", GROUPS[13],
+          help="downloads NSE's stock lists and Dhan's instrument list, rebuilds watchlist.csv and switches the "
+               "running screener to it: new listings in, delisted stocks out, series changes picked up"),
+        F("STOCKLIST_UPDATE_TIMES", "Update times (IST, every day)", "times", GROUPS[13], max_items=4,
+          help="a time missed while the app was off or the computer asleep runs as soon as the app is up"),
+        F("STOCKLIST_INFO_PER_RUN", "Dhan Company Info (sector) requests per update", "int", GROUPS[13], min=0, max=1000,
+          help="new stocks first, then the oldest saved answers; about 4 a second; 0 = saved answers only"),
+        F("STOCKLIST_INFO_MAX_AGE_DAYS", "Refresh a saved sector answer after (days)", "int", GROUPS[13], min=1, max=365),
+        F("STOCKLIST_MAX_REMOVED_PCT", "Refuse an update that removes more than (% of the list)", "float", GROUPS[13],
+          min=0.1, max=50, help="a list that suddenly loses many stocks is a bad download: the old list is kept"),
+        F("STOCKLIST_KEEP_BACKUPS", "Previous watchlist.csv copies to keep", "int", GROUPS[13], min=1, max=90,
+          help="in data/sources/backups"),
     ]
     for x in f:
         x.setdefault("restart", False)

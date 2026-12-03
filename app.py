@@ -140,7 +140,7 @@ SECURITY_HEADERS = {
 
 
 def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] = None,
-               settings_defaults: Optional[dict] = None, tokens=None, news=None, announce=None):
+               settings_defaults: Optional[dict] = None, tokens=None, news=None, announce=None, stocklist=None):
     """FastAPI app: static dashboard, JSON API, and /ws for incremental pushes.
 
     Local-only safety: requests must name a local Host (stops DNS-rebinding pages), POST bodies must
@@ -302,6 +302,25 @@ def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] =
             return JSONResponse({"error": "no Dhan token in demo mode"}, status_code=409)
         result = await run_in_threadpool(tokens.renew_now, "manual")
         return {"available": True, "result": result, **tokens.status()}
+
+    @app.get("/api/stocklist")
+    def stocklist_status():
+        """The daily stock-list update (watchlist.csv): schedule, last result, what changed."""
+        if stocklist is None:
+            return {"available": False, "reason": "the stock list is not updated in demo mode or without the database"}
+        return {"available": True, **stocklist.status()}
+
+    @app.post("/api/stocklist/update")
+    async def stocklist_update(request: Request):
+        """Settings → Stock list → Update now: starts an update in the background."""
+        if await json_body(request) is None:
+            return JSONResponse({"error": "send JSON (Content-Type: application/json)"}, status_code=415)
+        if stocklist is None:
+            return JSONResponse({"error": "the stock list is not updated in demo mode or without the database"},
+                                status_code=409)
+        if not stocklist.start_now("manual"):
+            return JSONResponse({"error": "an update is already running"}, status_code=409)
+        return {"available": True, "started": True, **stocklist.status()}
 
     @app.get("/api/state")
     def state(alerts_since: Optional[int] = None):
@@ -553,6 +572,24 @@ def main() -> None:
         announce = AnnouncementManager(cfg, store=store, listing=Listing.from_csv(config.WATCHLIST_FILE),
                                        price_fn=engine.price_info, rules_path=cfg.ANNOUNCE_RULES_FILE)
         engine.announce_status = announce.brief
+    stocklist = None
+    if not args.demo and store is not None:     # daily stock-list update (screener/stocklist.py): NSE + Dhan lists
+        from screener.stocklist import StockListUpdater
+        own_csv = wl_path.resolve() == Path(config.WATCHLIST_FILE).resolve()
+
+        def apply_stocklist(_result):
+            """Switch the running screener to the new watchlist.csv (a custom --watchlist keeps its stocks
+            and only gets the new IDs and sectors; --universe nse follows Dhan's list)."""
+            symbols = load_watchlist(config.WATCHLIST_FILE) if own_csv else list(engine.symbols)
+            meta = load_watchlist_meta(wl_path) or load_watchlist_meta(config.WATCHLIST_FILE)
+            out = engine.reload_universe(symbols, meta)
+            if announce is not None:
+                from screener.announcements import Listing
+                announce.set_listing(Listing.from_csv(config.WATCHLIST_FILE))
+            return out
+
+        stocklist = StockListUpdater(cfg, store=store, info_client=getattr(client, "inner", client),
+                                     apply=apply_stocklist, engine=engine, ready_fn=lambda: bool(engine.ids))
     threading.Thread(target=engine.run_forever, args=(stop,), daemon=True, name="screener").start()
     if tokens is not None:
         tokens.start(stop)
@@ -560,6 +597,8 @@ def main() -> None:
         news.start(stop)
     if announce is not None:
         announce.start(stop)
+    if stocklist is not None:
+        stocklist.start(stop)
     url = f"http://{cfg.HOST}:{args.port}"
     log.info("Dashboard on %s  (source: %s, universe: %s, %d symbols, history: %s)", url, client.label,
              args.universe, len(engine.symbols), store.label if store else "off")
@@ -567,7 +606,8 @@ def main() -> None:
         threading.Timer(1.5, lambda: webbrowser.open(url)).start()
     try:
         import uvicorn
-        app = create_app(engine, cfg, settings_path, defaults, tokens=tokens, news=news, announce=announce)
+        app = create_app(engine, cfg, settings_path, defaults, tokens=tokens, news=news, announce=announce,
+                         stocklist=stocklist)
         uvicorn.run(app, host=cfg.HOST, port=args.port, log_level="warning", ws_max_size=1 << 20,
                     log_config=None)                 # use our logging: JSON file, redaction
     finally:

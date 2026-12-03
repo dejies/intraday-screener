@@ -4,6 +4,12 @@
     python universe.py build              # NSE lists + NSE sectors + Dhan IDs + Dhan Company Info
     python universe.py build --no-dhan    # skip the Dhan Company Info step (no credentials needed)
     python universe.py report             # coverage summary of the current watchlist.csv
+    python universe.py update             # the app's daily update by hand: what changed, then replace
+    python universe.py update --dry-run   # show what would change; watchlist.csv is not written
+
+`update` is what the running app does every morning (Settings → Stock list): fresh NSE lists, today's Dhan
+instrument list, Dhan Company Info for at most --info-limit new / oldest stocks, and a refusal when the new
+list would drop more than --max-removed-pct % of the stocks. A running app reloads the file within a minute.
 
 The Dhan step needs DHAN_CLIENT_ID / DHAN_ACCESS_TOKEN (Data API plan). It makes one request per
 stock (~3,200, about 14 minutes the first time), caches the answers in data/market.sqlite, and on
@@ -61,6 +67,43 @@ def cmd_build(args) -> None:
     print("\n" + uv.coverage_report(df))
 
 
+def cmd_update(args) -> None:
+    store = MarketStore(args.db)
+    info_client = None
+    if args.info_limit > 0 and config.DHAN_CLIENT_ID and config.DHAN_ACCESS_TOKEN:
+        from screener.dhan_client import DhanClient
+        info_client = DhanClient(config.DHAN_CLIENT_ID, config.DHAN_ACCESS_TOKEN,
+                                 data_per_second=config.DATA_API_MAX_PER_SECOND, cache_dir=config.DATA_DIR)
+    res = uv.update_watchlist(Path(args.out), store, DhanInstruments(cache_dir=config.DATA_DIR),
+                              src_dir=config.DATA_DIR / "sources", info_client=info_client,
+                              info_limit=args.info_limit, info_max_age=args.info_max_age,
+                              max_removed_pct=args.max_removed_pct, keep_backups=config.STOCKLIST_KEEP_BACKUPS,
+                              series=config.NSE_STOCK_SERIES, dry_run=args.dry_run, progress=print)
+    d = res["diff"]
+    print(f"\n{res['count']:,} stocks ({res['with_id']:,} with a Dhan security ID); before: {d['count_before']:,}")
+    for label, items in (("new", d["added"]), ("removed", d["removed"])):
+        if items:
+            print(f"  {label} ({len(items)}): {', '.join(items)}")
+    for a, b in d["renamed"]:
+        print(f"  renamed: {a} -> {b}")
+    for title, key in (("series", "series"), ("security ID", "ids"), ("name", "names"), ("sector", "sectors")):
+        if d[key]:
+            print(f"  {title} changes ({len(d[key])}): " + ", ".join(f"{s} {a or '-'} -> {b or '-'}" for s, a, b in d[key][:12])
+                  + (" …" if len(d[key]) > 12 else ""))
+    if res["info"].get("requested"):
+        print(f"  Dhan Company Info: {res['info']['fetched']} of {res['info']['requested']} fetched ({res['info']['errors']} errors)")
+    elif res["info"].get("skipped"):
+        print(f"  {res['info']['skipped']}")
+    if res["refused"]:
+        sys.exit(f"Refused: {res['message']}")
+    if not res["changed"]:
+        print("No changes: watchlist.csv left as it is.")
+    elif args.dry_run:
+        print(f"Dry run: {d['rows_changed']} row(s) would change; nothing written.")
+    else:
+        print(f"Wrote {args.out} ({d['rows_changed']} row(s) changed); previous copy: {res['backup']}")
+
+
 def cmd_report(args) -> None:
     path = Path(args.file)
     if not path.exists():
@@ -83,6 +126,15 @@ def main() -> None:
     b.add_argument("--min-agreement", type=float, default=0.75, help="crosswalk: share of overlap stocks that must agree")
     b.add_argument("--min-overlap", type=int, default=3, help="crosswalk: minimum overlap stocks per Dhan label")
     b.set_defaults(func=cmd_build)
+    u = sub.add_parser("update", help="the daily update: rebuild watchlist.csv, show what changed")
+    u.add_argument("--out", default=str(config.WATCHLIST_FILE))
+    u.add_argument("--db", default=str(config.DB_PATH))
+    u.add_argument("--dry-run", action="store_true", help="show the changes; watchlist.csv is not written (new sector answers are still saved)")
+    u.add_argument("--info-limit", type=int, default=config.STOCKLIST_INFO_PER_RUN,
+                   help="Dhan Company Info requests at most (new stocks first); 0 = none")
+    u.add_argument("--info-max-age", type=int, default=config.STOCKLIST_INFO_MAX_AGE_DAYS)
+    u.add_argument("--max-removed-pct", type=float, default=config.STOCKLIST_MAX_REMOVED_PCT)
+    u.set_defaults(func=cmd_update)
     r = sub.add_parser("report", help="coverage of the current watchlist.csv")
     r.add_argument("--file", default=str(config.WATCHLIST_FILE))
     r.set_defaults(func=cmd_report)

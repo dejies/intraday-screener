@@ -50,6 +50,7 @@ KINDS = {
     "data_error": ("Data error", "system"),
     "auth": ("Credentials", "system"),
     "token": ("Access token", "system"),
+    "stocklist": ("Stock list", "system"),
     "refresh": ("Indicator refresh", "system"),
     "sleep": ("Computer asleep", "system"),
 }

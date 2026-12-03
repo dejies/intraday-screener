@@ -123,6 +123,9 @@ See [Stock universe and sectors](#stock-universe-and-sectors-watchlistcsv) for w
 comes from. Without Dhan credentials, `universe.py build --no-dhan` still builds the list, with NSE
 sectors for the ~750 index stocks.
 
+After that you don't need to rebuild it: the running app **updates it every morning at 08:00** and
+switches to the new list without a restart (see [Daily stock-list update](#daily-stock-list-update)).
+
 ### 6. Choose what to scan
 
 | Mode | Command | Stocks | Live prices from |
@@ -189,7 +192,7 @@ bullish and bearish tables in the terminal, and exits.
 | Time (IST) | What to do |
 |---|---|
 | Before 08:45 | Only after a weekend or a day off with the app stopped: the token may have expired, so generate a new one and put it in `.env` (the header's **token** badge, or `manage.py check`, shows how long it has left) |
-| Once a week | `universe.py build` to pick up new listings (only new or stale stocks are re-fetched) |
+| 08:00 | Nothing to do: the running app updates the stock list (new listings, delistings, series changes) and switches to it. If the app wasn't running, it does it when you start it |
 | 08:30–08:45 | *All-NSE only:* `history.py backfill --universe nse --daily-only` |
 | 08:45–09:10 | Start `app.py`, enable alerts, click **Test alert** |
 | 09:15–15:30 | Watch the strategy tabs, the candidate changes and the alerts; click a symbol to see why it is (or isn't) a candidate. In all-NSE mode the banner shows history loading until it finishes. |
@@ -332,6 +335,52 @@ the dashboard's Sector column, and hovering shows the source.
 **What isn't used:** NSE's website shows sectors on each stock's quote page, but only through an API
 behind bot protection, and BSE's company list blocks automated downloads (HTTP 403). Neither is
 scraped. NSE reorganises its indices twice a year, so rebuild with `--refresh` after a rebalance.
+
+## Daily stock-list update
+
+Every day at **08:00 IST** (`STOCKLIST_UPDATE_TIMES`) the running app rebuilds `watchlist.csv` and
+switches to it **without a restart** (`screener/stocklist.py`):
+
+1. **Download** NSE's two stock lists (main board and SME) fresh, and the Nifty Total Market sector file
+   when it is a week old: three small public files, fetched with an honest User-Agent.
+2. **Match** them with today's Dhan instrument list (public; the app downloads it daily anyway).
+3. **Sectors**: Dhan Company Info for at most `STOCKLIST_INFO_PER_RUN` (100) stocks, new listings first,
+   then the oldest saved answers (each is refreshed after `STOCKLIST_INFO_MAX_AGE_DAYS`, 30 days; an
+   answer without a sector, common for a stock listed days ago, after 7). The answers are saved, so on
+   most days this is a handful of requests. A stock whose series changed (EQ → BE gives it a new Dhan
+   security ID) keeps its saved sector, and a stock Dhan has no answer for isn't asked again every day.
+4. **Check** the new list: an update that would drop more than `STOCKLIST_MAX_REMOVED_PCT` (2%) of the
+   stocks, or half the list, is **refused** and the old file kept (that's a bad download, not the
+   market). A rename is recognised by its unchanged ISIN (e.g. `LAL → MONTEIL`).
+5. **Write** `watchlist.csv` only if something changed, keeping the previous copy in
+   `data/sources/backups` (the last `STOCKLIST_KEEP_BACKUPS`, 14). Unchanged rows keep their `as_of`
+   date, so `git diff` shows only the rows that really changed.
+6. **Switch** the running screener: new stocks are subscribed on the live feed (one quick reconnect) and
+   load their history in the background like at startup; removed stocks leave the tables; a stock with a
+   new security ID starts afresh under it; the Announcements window learns the new company names.
+
+| Situation | What happens |
+|---|---|
+| App not running (or the Mac asleep) at 08:00 | it runs as soon as the app is up; the first start ever runs one too |
+| Download fails (NSE down, no internet) | old list kept; tried again every 10 min, 3 tries per update time; a MEDIUM alert says so |
+| Nothing changed | nothing is written and nothing is reloaded; no alert |
+| Something changed | a LOW **Stock list** alert lists the new, removed and renamed stocks |
+| You run `universe.py build` or `update` yourself | the running app notices the new file within a minute and reloads it |
+| A custom `--watchlist` (e.g. `nifty50.txt`) | its stocks stay the same; only their security IDs and sectors are refreshed |
+
+**Settings → Stock list** shows the last result and the next time, and has **Update now**. The same
+update from a terminal (it prints what changed):
+
+```bash
+.venv/bin/python universe.py update --dry-run   # what would change (watchlist.csv is not written)
+.venv/bin/python universe.py update             # replace watchlist.csv; a running app picks it up
+```
+
+The first real run (03-Dec-2026, against the 24-Nov list) found 6 new listings, 12 removed stocks
+(SKIL, EDUCOMP, …), 2 renames, 39 series changes (36 with a new security ID) and 6 newly mapped
+sectors: 67 of 3,220 rows changed. A stock listed today has no history, so its indicators and RVOL stay
+unavailable for its first sessions, and its sector may be unmapped until Dhan has one. A series change
+also restarts the stock's candle history in the database, which is stored by security ID.
 
 ## Sector strength and market breadth
 
@@ -980,8 +1029,8 @@ nse_holidays.csv        NSE trading holidays and special sessions (update each D
 history.py              backfill / status / export / alerts for the SQLite history
 backtest.py             replay saved history through the strategies (simulation only) and save a report
 config.py               all thresholds and settings (+ .env loader)
-universe.py             builds watchlist.csv: NSE lists + NSE sectors + Dhan IDs + Dhan Company Info
-watchlist.csv           every NSE stock with its sector (generated; rebuild with universe.py build)
+universe.py             builds watchlist.csv: NSE lists + NSE sectors + Dhan IDs + Dhan Company Info (build / update / report)
+watchlist.csv           every NSE stock with its sector (generated; the app updates it every morning)
 nifty50.txt             small symbol list (NIFTY 50) for REST mode and tests
 screener/indicators.py  EMA, MACD + states, RSI, ATR, +DI/-DI/ADX, VWAP, opening range, RVOL, Bollinger, OBV, MFI, CPR
 screener/engine.py      metrics, classification, breakout tracker, polling loop
@@ -993,7 +1042,8 @@ screener/watch.py       Breakout watch: coiling / pressing a level before the br
 screener/announcements.py  NSE corporate announcements: feed, rule engine, duplicate folding, per-stock cards, schedule
 announcement_rules.json the bullish / bearish / watch / ignore rules for announcements (edit it)
 screener/dhan_client.py read-only DhanHQ v2 client (instruments, candles, LTP, company info)
-screener/universe.py    stock list + sector assignment (downloads, joins, Dhan→NSE sector crosswalk)
+screener/universe.py    stock list + sector assignment (downloads, joins, Dhan→NSE sector crosswalk, daily update + diff)
+screener/stocklist.py   08:00 stock-list update: schedule, catch-up, retries, reload of the running screener
 screener/relative_strength.py  horizon returns, sector RS vs Nifty, stock vs sector, breadth
 sector_indices.csv      NSE sector -> NSE sector index (or composite), versioned
 screener/demo_client.py simulated market with the same interface

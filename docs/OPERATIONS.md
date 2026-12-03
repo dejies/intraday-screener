@@ -31,7 +31,7 @@ For development, `pip install -e ".[test]"` also installs the commands `screener
 | 09:15–15:30 | Watch; the 🔔 badge and CRITICAL toasts flag problems | dashboard |
 | After 15:30 | Review alerts and the **Breakout watch** tab (today's signals, what followed, the hit rate); back up; stop with Ctrl+C | `history.py alerts --days 1`, `scripts/backup.sh` |
 | 05:00–09:15, 15:30–23:00 | The **Announcements** window checks NSE's corporate filings every 15 min (only while the app runs); new bullish / bearish ones beep and open it | dashboard (**N**) |
-| Weekly | New listings and sectors | `universe.py build` |
+| 08:00 | The app updates `watchlist.csv` (new listings, delistings, series changes) and switches to it; if it wasn't running, at the next start | automatic (Settings → Stock list) |
 | December | Add next year's NSE holidays | edit `nse_holidays.csv` (§5) |
 
 On an NSE holiday the header shows **NSE holiday: …**, the banner says the market is closed, polling
@@ -160,6 +160,9 @@ that the feed badge goes back to *live* within a few seconds (this is the first 
 | "Dhan rejected the credentials" / "token expired" | the app was stopped for over a day, or renewal failed | new token at web.dhan.co, put it in `.env` (picked up within a minute) |
 | World news tab: a source shows ✗ | that site refused or changed its feed (the others still work) | wait for the next update; if it stays ✗, switch it off on the Settings page (*World news*) |
 | World news tab is empty | first start without internet, or `NEWS_ENABLED` off | check the internet connection, then **Refresh now** |
+| "Stock list update failed" alert | NSE's files or Dhan's instrument list didn't download (internet, NSE down) | nothing to do: the old list stays in use and it retries every 10 min (3 tries); **Update now** in Settings → Stock list |
+| "Stock-list update refused" alert | the new list would drop more than `STOCKLIST_MAX_REMOVED_PCT` of the stocks: almost always a truncated download | check `data/sources/EQUITY_L.csv`; **Update now** later. To accept a real large change, raise the limit for one run |
+| A new listing isn't in the tables | it lists today and has no live price yet, or Dhan hasn't added it to its instrument list | it appears once it trades; Settings → Stock list shows whether it was added |
 | Announcements window: "Check at … failed: HTTP 403" (or a network error) | NSE refused or the internet is down | it tries again at the next check; **Check now** to retry. Nothing works around NSE's protection |
 | Announcements window: "Rules file problem" | a mistake in `announcement_rules.json` (the message names the rule) | fix the file; the last good rules stay in use meanwhile |
 | Announcements window: a filing is labelled wrongly | a keyword rule matched (or missed) | adjust the rule's phrases or its *unless* list in `announcement_rules.json` |

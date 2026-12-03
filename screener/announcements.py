@@ -491,6 +491,11 @@ class AnnouncementManager:
             day += timedelta(days=1)
         return best
 
+    def set_listing(self, listing: "Listing") -> None:
+        """The daily stock-list update reloaded watchlist.csv: match later filings against the new names."""
+        self.listing = listing
+        self._brief = None
+
     def schedule(self, now: datetime | None = None) -> dict:
         now = now or self.now()
         nxt = self.next_slot(now)

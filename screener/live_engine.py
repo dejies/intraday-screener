@@ -124,10 +124,34 @@ class LiveScreenerEngine(ScreenerEngine):
         else:
             super().bootstrap()
         self.by_id = {sid: sym for sym, sid in self.ids.items()}
-        b = self.cfg.BENCHMARK
-        instruments = [("NSE_EQ", sid, "quote") for sid in self.ids.values()]
-        instruments += [("IDX_I", sid, "ticker") for sid in self.indices]      # NIFTY 50 + sector indices
-        self.feed.start(instruments)
+        self.feed.start(self._instruments())
+
+    def _instruments(self) -> list[tuple[str, str, str]]:
+        out = [("NSE_EQ", sid, "quote") for sid in self.ids.values()]
+        return out + [("IDX_I", sid, "ticker") for sid in self.indices]      # NIFTY 50 + sector indices
+
+    # ------------------------------------------------------- stock-list reload
+    PER_SYMBOL_STATE = ScreenerEngine.PER_SYMBOL_STATE + ("live", "deep_at", "atp_hist")
+
+    def _resolve_for_reload(self, symbols: list[str]) -> tuple[list[str], dict[str, str]]:
+        if self.universe == "nse":                 # every NSE equity share: the list is Dhan's, not the file's
+            ids = self.client.list_nse_equities(series=self.cfg.NSE_STOCK_SERIES)
+            return list(ids), ids
+        return super()._resolve_for_reload(symbols)
+
+    def _after_reload(self, added: list[str], gone: list[str]) -> None:
+        """Called with self.lock held: new stocks join the background daily-history queue (as at startup),
+        the live feed subscribes the new list, and the full-scan ranking is recomputed."""
+        self.by_id = {sid: sym for sym, sid in self.ids.items()}
+        if self._preresolved:
+            self._preresolved = dict(self.ids)
+        gone_set = set(gone) - set(added)
+        queued = set(self.daily_pending)
+        self.daily_pending = [s for s in self.daily_pending if s not in gone_set]
+        self.daily_pending += [s for s in added if s not in queued]
+        self._deep_cache = None
+        if added or gone:
+            self.feed.set_instruments(self._instruments())
 
     # --------------------------------------------------------------- helpers
     def _rvol_not_before(self) -> datetime | None:
@@ -303,8 +327,11 @@ class LiveScreenerEngine(ScreenerEngine):
         return done + len(jobs)
 
     def _load_daily(self, sym: str, start: date, day: date, now: datetime) -> str:
+        sid = self.ids.get(sym)
+        if sid is None:                                  # left the list (stock-list update) since it was queued
+            return "gone"
         try:
-            s = compute_daily_stats(self.client.daily_candles(self.ids[sym], start, day), day, self.cfg)
+            s = compute_daily_stats(self.client.daily_candles(sid, start, day), day, self.cfg)
             if s:
                 with self.lock:
                     self.daily[sym] = s
@@ -321,8 +348,11 @@ class LiveScreenerEngine(ScreenerEngine):
 
     def _load_deep(self, sym: str, warm_start: datetime, now: datetime, session: date) -> str:
         cfg = self.cfg
+        sid = self.ids.get(sym)
+        if sid is None:                                  # left the list (stock-list update) since it was queued
+            return "gone"
         try:
-            df = self.client.intraday_candles(self.ids[sym], warm_start, now, cfg.CANDLE_INTERVAL_MIN)
+            df = self.client.intraday_candles(sid, warm_start, now, cfg.CANDLE_INTERVAL_MIN)
             m = compute_intraday(df, now, cfg, session_day=session)
             with self.lock:
                 if m:

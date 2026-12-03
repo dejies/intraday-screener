@@ -146,6 +146,44 @@
   }
   loadToken();
   setInterval(() => { if (!document.hidden && !($("renewNow") || {}).disabled) loadToken(); }, 60_000);
+
+  // Daily stock-list update (watchlist.csv): schedule, last result, "Update now".
+  let stockTimer = null;
+  async function loadStocklist() {
+    clearTimeout(stockTimer);
+    let t;
+    try { t = await (await fetch("/api/stocklist", { cache: "no-store" })).json(); } catch { return; }
+    const el = $("stocklistPanel");
+    el.hidden = false;
+    if (!t.available) { el.innerHTML = `<p><strong>Stock list.</strong> <span class="muted">${esc(t.reason)}</span></p>`; return; }
+    const f = t.file || {}, last = t.last;
+    const plan = t.enabled
+      ? `Updated every day at <strong>${esc(t.times.length ? t.times.join(", ") : "no set times")}</strong> IST (a missed time runs when the app is up). Next: ${esc(t.next || "—")}.`
+      : "Daily update is <strong>off</strong> (Stock list group below).";
+    const list = (label, xs) => xs && xs.length ? `<br>${label}: ${xs.map(esc).join(", ")}${xs.length >= 30 ? ", …" : ""}` : "";
+    const res = last ? `<br>Last: <span class="${last.ok ? "up" : "down"}">${last.ok ? (last.changed ? "updated" : "no changes") : last.refused ? "refused" : "failed"}</span>
+        at ${esc(last.time)} (${esc(last.reason)}): ${esc(last.message || "")}${last.seconds !== undefined ? ` <span class="muted">· ${esc(last.seconds)} s</span>` : ""}
+        ${last.info && last.info.requested ? `<span class="muted">· ${esc(last.info.fetched)} of ${esc(last.info.requested)} sector lookups</span>` : ""}
+        ${last.applied && last.applied.error ? `<br><span class="down">${esc(last.applied.error)}</span>` : ""}
+        ${list("New", last.added)}${list("Removed", last.removed)}${list("Renamed", (last.renamed || []).map((p) => `${p[0]} → ${p[1]}`))}` : "";
+    el.innerHTML = `<p><strong>Stock list.</strong> ${esc(f.path || "watchlist.csv")}: ${f.rows !== null && f.rows !== undefined ? `${Number(f.rows).toLocaleString("en-IN")} stocks` : "missing"}${f.written ? `, written ${esc(f.written)}` : ""}. ${plan}${res}</p>
+      <p><button id="stockNow" ${t.busy ? "disabled" : ""}>${t.busy ? "Updating…" : "Update now"}</button>
+      <span class="muted">Downloads NSE's stock lists and Dhan's instrument list (no orders, no access-token change), asks Dhan for the sectors of up to ${esc(t.info_per_run)} new stocks, and switches the running screener to the new list.</span>
+      <span id="stockResult"></span></p>`;
+    $("stockNow").addEventListener("click", async () => {
+      $("stockNow").disabled = true; $("stockResult").textContent = " starting…";
+      try {
+        const res = await fetch("/api/stocklist/update", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+        const r = await res.json();
+        $("stockResult").textContent = r.started ? "" : ` ✗ ${r.error || res.status}`;
+        $("stockResult").className = r.started ? "" : "down";
+      } catch (e) { $("stockResult").textContent = ` ✗ ${e}`; $("stockResult").className = "down"; }
+      stockTimer = setTimeout(loadStocklist, 1500);
+    });
+    if (t.busy) stockTimer = setTimeout(loadStocklist, 2000);                       // follow a running update
+  }
+  loadStocklist();
+  setInterval(() => { if (!document.hidden && !($("stockNow") || {}).disabled) loadStocklist(); }, 60_000);
   window.addEventListener("beforeunload", (e) => { if (Object.keys(pending).length) { e.preventDefault(); e.returnValue = ""; } });
   load();
 })();

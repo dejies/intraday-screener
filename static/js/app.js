@@ -368,7 +368,7 @@
   // v2 (alert bar): pop-ups over the page only for CRITICAL by default; every alert shows in the bar at the bottom.
   const DEFAULT_PREFS = {
     v: 2, toastMin: "CRITICAL", notifyMin: "HIGH", soundMin: "LOW", sound: false, confirmedOnly: false,
-    toast: { strategy_qualified: true, score_cross: true, breakout: true, rvol: true, feed: true, auth: true, data_error: true, token: true, refresh: true, sleep: true, watch_coiling: true, watch_pressing: true },
+    toast: { strategy_qualified: true, score_cross: true, breakout: true, rvol: true, feed: true, auth: true, data_error: true, token: true, stocklist: true, refresh: true, sleep: true, watch_coiling: true, watch_pressing: true },
     soundKinds: { strategy_qualified: true, breakout: true, feed: true, auth: true, token: true, refresh: true, sleep: true },
   };
   function loadPrefs() {
