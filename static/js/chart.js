@@ -1,5 +1,5 @@
-// Stock detail chart: SVG candles + VWAP / EMA 9 / EMA 20 / OR and previous-day levels, volume, MACD,
-// RSI and ADX panels, with a crosshair readout. Every value comes from /api/chart (computed on the
+// Stock detail chart: SVG candles + VWAP / EMA 9 / EMA 20 / OR and previous-day levels, volume with the
+// "usual volume" line (same-slot RVOL baseline), MACD, RSI and ADX panels, with a crosshair readout. Every value comes from /api/chart (computed on the
 // server on completed candles); this file only draws. No third-party chart library is needed.
 (() => {
   const NS = "http://www.w3.org/2000/svg";
@@ -32,6 +32,18 @@
     });
     return d;
   }
+  // A flat step per candle (the usual volume belongs to the whole slot), so "bar above the line" is exact.
+  function stepPath(vals, x, y, step) {
+    let d = "", pen = false;
+    vals.forEach((v, i) => {
+      if (v === null || v === undefined || !isFinite(v)) { pen = false; return; }
+      const yy = y(v).toFixed(1);
+      d += `${pen ? "L" : "M"}${(x(i) - step / 2).toFixed(1)},${yy}H${(x(i) + step / 2).toFixed(1)}`;
+      pen = true;
+    });
+    return d;
+  }
+  const rvolOf = (vol, usual) => (usual !== null && usual !== undefined && usual > 0 && vol !== null && vol !== undefined) ? vol / usual : null;
 
   function draw(el, data, readoutEl) {
     const c = data.candles || [];
@@ -39,7 +51,7 @@
     if (!c.length) { el.innerHTML = '<p class="muted">No candles for this stock yet.</p>'; return; }
     const W = Math.max(320, Math.floor(el.clientWidth || 800));
     const pad = { l: 6, r: 62 };
-    const panels = [["price", 250], ["vol", 46], ["macd", 78], ["rsi", 66], ["adx", 66]];
+    const panels = [["price", 250], ["vol", 66], ["macd", 78], ["rsi", 66], ["adx", 66]];
     const GAP = 8, AXIS = 18;
     let top = 6;
     const box = {};
@@ -53,7 +65,9 @@
     const lv = data.levels || {};
     const [plo, phi] = extent([highs, lows, s.vwap || [], s.ema9 || [], s.ema20 || []]);
     const yP = scale(box.price, plo, phi);
-    const vmax = Math.max(1, ...vols);
+    const usual = s.vol_usual || [];
+    const rv = data.rvol || {}, thr = rv.threshold || 2;
+    const vmax = Math.max(1, ...vols, ...usual.filter((v) => v !== null && v !== undefined && isFinite(v)));
     const yV = (v) => box.vol.t + box.vol.h - (v / vmax) * box.vol.h;
     const [mlo, mhi] = extent([s.macd || [], s.signal || [], s.hist || []], [0]);
     const yM = scale(box.macd, mlo, mhi);
@@ -96,7 +110,7 @@
     level(lv.or_high, "lvl-or", "OR H"); level(lv.or_low, "lvl-or", "OR L");
     level(lv.pdh, "lvl-pd", "PDH"); level(lv.pdl, "lvl-pd", "PDL");
     // candles + volume
-    let up = "", down = "", upW = "", downW = "", vu = "", vd = "", forming = "";
+    let up = "", down = "", upW = "", downW = "", vu = "", vd = "", vuHi = "", vdHi = "", forming = "";
     c.forEach((r, i) => {
       const isUp = r[4] >= r[1];
       const xx = x(i), x0 = (xx - bw / 2).toFixed(1);
@@ -107,11 +121,13 @@
       const vb = `M${x0},${yV(r[5]).toFixed(1)}h${bw.toFixed(1)}V${box.vol.t + box.vol.h}h${(-bw).toFixed(1)}Z`;
       if (r[6]) { forming += `<g class="forming ${isUp ? "up" : "down"}"><path d="${wick}"/><path d="${body}"/></g>`; }
       else if (isUp) { up += body; upW += wick; } else { down += body; downW += wick; }
-      if (isUp) vu += vb; else vd += vb;
+      const hot = (rvolOf(r[5], usual[i]) ?? 0) >= thr;                  // solid bar: RVOL at or above the threshold
+      if (isUp) { if (hot) vuHi += vb; else vu += vb; } else if (hot) vdHi += vb; else vd += vb;
     });
     parts.push(`<path class="up" d="${upW}" fill="none"/><path class="down" d="${downW}" fill="none"/>`,
       `<path class="up" d="${up}"/><path class="down" d="${down}"/>${forming}`,
-      `<path class="vol-up" d="${vu}"/><path class="vol-down" d="${vd}"/>`);
+      `<path class="vol-up" d="${vu}"/><path class="vol-down" d="${vd}"/><path class="vol-up-hi" d="${vuHi}"/><path class="vol-down-hi" d="${vdHi}"/>`);
+    if (usual.some((v) => v !== null && v !== undefined)) parts.push(`<path class="l-usual" d="${stepPath(usual, x, yV, step)}"/>`);
     // overlays
     if (s.vwap) parts.push(`<path class="l-vwap" d="${linePath(s.vwap, x, yP)}"/>`);
     if (s.ema9) parts.push(`<path class="l-ema9" d="${linePath(s.ema9, x, yP)}"/>`);
@@ -132,7 +148,7 @@
     if (s.adx) parts.push(`<path class="l-pdi" d="${linePath(s.plus_di || [], x, yA)}"/><path class="l-mdi" d="${linePath(s.minus_di || [], x, yA)}"/>`,
       `<path class="l-adx" d="${linePath(s.adx, x, yA)}"/>`);
     // panel titles
-    [["price", `${data.interval}-min candles · VWAP · EMA 9 · EMA 20`], ["vol", "Volume"], ["macd", "MACD (hist, line, signal)"],
+    [["price", `${data.interval}-min candles · VWAP · EMA 9 · EMA 20`], ["vol", usual.some((v) => v !== null && v !== undefined) ? `Volume · line = usual at this time · solid = RVOL ≥ ${thr}×` : "Volume"], ["macd", "MACD (hist, line, signal)"],
      ["rsi", "RSI"], ["adx", "ADX · +DI · −DI"]].forEach(([k, t]) => parts.push(`<text x="${pad.l + 4}" y="${box[k].t + 11}" style="font-weight:600">${esc(t)}</text>`));
     parts.push(`<line class="xhair" id="xh" x1="0" x2="0" y1="2" y2="${H - AXIS}" visibility="hidden"/>`,
       `<rect x="${pad.l}" y="0" width="${plotW}" height="${H - AXIS}" fill="transparent" id="ov"/>`);
@@ -143,8 +159,10 @@
       if (!readoutEl) return;
       if (i === null) { readoutEl.textContent = ""; xh.setAttribute("visibility", "hidden"); return; }
       const r = c[i], v = (k, d) => fmt(s[k] ? s[k][i] : null, d);
+      const ratio = rvolOf(r[5], usual[i]);
+      const rvTxt = ratio === null ? " · RVOL —" : ` · RVOL ${fmt(ratio, 2)}×${r[6] ? " so far" : ""} (usual ${fmt(usual[i], 0)})`;
       xh.setAttribute("x1", x(i)); xh.setAttribute("x2", x(i)); xh.setAttribute("visibility", "visible");
-      readoutEl.innerHTML = `<strong>${esc(r[0].slice(5))}</strong>${r[6] ? " (forming)" : ""} · O ${fmt(r[1])} H ${fmt(r[2])} L ${fmt(r[3])} C ${fmt(r[4])} · Vol ${fmt(r[5], 0)}`
+      readoutEl.innerHTML = `<strong>${esc(r[0].slice(5))}</strong>${r[6] ? " (forming)" : ""} · O ${fmt(r[1])} H ${fmt(r[2])} L ${fmt(r[3])} C ${fmt(r[4])} · Vol ${fmt(r[5], 0)}${rvTxt}`
         + ` · VWAP ${v("vwap")} · EMA9 ${v("ema9")} · EMA20 ${v("ema20")} · MACD ${v("macd", 3)} / ${v("signal", 3)} (hist ${v("hist", 3)})`
         + ` · RSI ${v("rsi", 1)} · ADX ${v("adx", 1)} (+DI ${v("plus_di", 1)} −DI ${v("minus_di", 1)})`;
     };

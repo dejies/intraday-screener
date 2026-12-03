@@ -56,6 +56,26 @@ def expected_session_day(now: datetime) -> date | None:
     return now.date() if now.time() >= start else None
 
 
+def chart_refresh_in(now: datetime, interval: int, settle: float = 0.0, speed: float = 1.0) -> float | None:
+    """Real seconds until the chart's current candle closes (+ `settle`, so the candle API has it), or
+    None when no candle closes later today (market closed, holiday, frozen demo clock). Candles start
+    on multiples of `interval` from midnight (09:15 for 1, 5 and 15 min); a session's last candle is
+    cut at its close. `speed` = simulated seconds per real second (the demo clock)."""
+    if not speed or speed <= 0:
+        return None
+    times = get_calendar().session_times(now.date())
+    if times is None:
+        return None
+    midnight = datetime.combine(now.date(), time(0))
+    open_, close = (datetime.combine(now.date(), t) for t in times)
+    if now >= close:
+        return None
+    step = timedelta(minutes=interval)
+    nxt = midnight + step * (int((max(now, open_) - midnight) / step) + 1)   # first boundary after now (and after the open)
+    nxt = min(nxt, close)
+    return round(max(1.0, ((nxt - now).total_seconds() + settle) / speed), 1)
+
+
 def rvol_alert_from(cfg) -> time:
     """Earliest bar start time that may raise an RVOL alert (see RVOL_ALERT_FROM)."""
     if str(cfg.RVOL_ALERT_FROM).lower() == "auto":
@@ -1499,19 +1519,22 @@ class ScreenerEngine:
             return None
         interval = interval if interval in self.CHART_DAYS else 5
         key = (sym, interval)
+        cfg = self.cfg
+        speed = getattr(self.client, "speed", 1.0)
         hit = self._chart_cache.get(key)
         if hit and _time.monotonic() < hit[0]:
-            return hit[1]
-        cfg = self.cfg
+            return dict(hit[1], refresh_in=chart_refresh_in(self.client.now(), interval, cfg.DEEP_SETTLE_SECONDS, speed))
         with self._chart_lock:
             now = self.client.now()
             day = self.session_day or expected_session_day(now) or now.date()
             back, show = self.CHART_DAYS[interval]
+            back = max(back, int(cfg.WARMUP_CALENDAR_DAYS))   # the "usual volume" line needs RVOL_LOOKBACK_SESSIONS past sessions
             base = 1 if interval == 1 else 5
             start = datetime.combine(day - timedelta(days=back), PRE_OPEN)
             df = self.client.intraday_candles(sid, start, now, base)
         if df is None or df.empty:
-            return {"symbol": sym, "interval": interval, "candles": [], "series": {}, "levels": {}, "sessions": []}
+            return {"symbol": sym, "interval": interval, "candles": [], "series": {}, "levels": {}, "sessions": [],
+                    "refresh_in": chart_refresh_in(now, interval, cfg.DEEP_SETTLE_SECONDS, speed)}
         df = df[df.index <= pd.Timestamp(now)]
         if interval == 15:
             df = ind.resample_candles(df, 15)
@@ -1531,6 +1554,11 @@ class ScreenerEngine:
             series["vwap"] = vw
         days = sorted(set(df.index.date))[-show:]
         view = df[np.isin(df.index.date, days)]
+        # Same-slot baseline (as the table's 5m RVOL): volume / usual = that candle's RVOL.
+        usual, found = ind.slot_baseline(df, days, cfg.RVOL_LOOKBACK_SESSIONS, cfg.RVOL_MIN_SESSIONS)
+        series["vol_usual"] = usual
+        rvol_meta = {"lookback": cfg.RVOL_LOOKBACK_SESSIONS, "min_sessions": cfg.RVOL_MIN_SESSIONS,
+                     "threshold": cfg.CANDLE_RVOL_THRESHOLD, "sessions": found.get(days[-1], 0) if days else 0}
         rows = []
         for ts, r in view.iterrows():
             rows.append([ts.strftime("%Y-%m-%d %H:%M"), r["open"], r["high"], r["low"], r["close"], r["volume"],
@@ -1541,10 +1569,12 @@ class ScreenerEngine:
             row = next((r for r in self.rows if r["symbol"] == sym), {})
         levels = {k: row.get(k) for k in ("or_high", "or_low", "pdh", "pdl", "pivot", "r1", "s1", "vwap")}
         data = _clean({"symbol": sym, "interval": interval, "candles": rows, "series": out_series, "levels": levels,
-                       "sessions": [str(d) for d in days], "generated": now.strftime("%H:%M:%S"),
+                       "sessions": [str(d) for d in days], "generated": now.strftime("%H:%M:%S"), "rvol": rvol_meta,
                        "vwap_note": "chart VWAP from candles; the table uses the exchange VWAP in live-feed mode"})
-        self._chart_cache[key] = (_time.monotonic() + 15, data)
-        return data
+        refresh = chart_refresh_in(now, interval, cfg.DEEP_SETTLE_SECONDS, speed)
+        # Kept 15 s, but never past the next candle close, so the reload after a close gets the new candle.
+        self._chart_cache[key] = (_time.monotonic() + (15.0 if refresh is None else min(15.0, refresh)), data)
+        return dict(data, refresh_in=refresh)
 
     def stock_detail(self, symbol: str) -> dict | None:
         """Everything the detail panel shows besides the chart: quote, why / why not, RVOL baselines,

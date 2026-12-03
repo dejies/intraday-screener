@@ -933,7 +933,9 @@
   });
 
   // ---------- stock detail drawer ----------
-  let DETAIL = { sym: null, interval: Number(store.get("chartInterval")) || 5, lastBar: null, data: null, chart: null, at: 0 };
+  // The chart reloads itself when its candle closes (the server sends `refresh_in`), so it keeps up on
+  // every candle size and for stocks that aren't in the table. `seq` drops replies to older requests.
+  let DETAIL = { sym: null, interval: Number(store.get("chartInterval")) || 5, data: null, chart: null, at: 0, timer: null, seq: 0 };
   const kv = (pairs) => `<div class="kv">${pairs.filter(([, v]) => v !== undefined).map(([k, v]) => `<div><span>${esc(k)}</span>${v}</div>`).join("")}</div>`;
   const pctRow = (label, o) => `<tr><td>${esc(label)}</td>${["5m", "15m", "30m", "60m", "day"].map((h) => `<td>${o && o[h] !== null && o[h] !== undefined ? signed(o[h], 2) : '<span class="muted">—</span>'}</td>`).join("")}</tr>`;
   function watchHtml(list) {
@@ -952,7 +954,9 @@
       <div class="ivbtns" role="group" aria-label="Candle size">${[1, 5, 15].map((m) => `<button data-iv="${m}" aria-pressed="${m === DETAIL.interval}">${m}m</button>`).join("")}</div>
       <span class="muted" id="chartNote"></span>
       <div class="chart-legend"><span><i style="background:#d97706"></i>VWAP</span><span><i style="background:#2563eb"></i>EMA 9</span><span><i style="background:#7c3aed"></i>EMA 20</span>
-        <span><i style="background:#0891b2"></i>opening range</span><span><i style="background:var(--muted)"></i>PDH / PDL</span><span>faded candle = still forming</span></div>
+        <span><i style="background:#0891b2"></i>opening range</span><span><i style="background:var(--muted)"></i>PDH / PDL</span><span>faded candle = still forming</span>
+        <span title="Average volume of the same time slot over the previous ${CFG.day_rvol_sessions ?? 20} sessions, the baseline of the table's 5m RVOL. Volume ÷ this line = that candle's RVOL."><i class="lg-usual"></i>usual volume at this time (bar above it = RVOL &gt; 1×)</span>
+        <span>solid volume bar = RVOL ≥ ${CFG.candle_rvol_threshold ?? 2}×</span></div>
       <div id="chartBox"><p class="muted">Loading chart…</p></div>
       <div class="readout" id="readout"></div>
       <h3>Quote</h3>
@@ -996,20 +1000,39 @@
         ["Unavailable", q.unavailable && q.unavailable.length ? esc(q.unavailable.join(", ")) : "none"]])}
       <p class="muted">${esc(DISCLAIMER || "For learning only.")}</p>`;
   }
+  function scheduleChart(seconds) {
+    clearTimeout(DETAIL.timer); DETAIL.timer = null;
+    if (seconds === null || seconds === undefined || !DETAIL.sym || $("detail").hidden) return;
+    DETAIL.timer = setTimeout(() => loadChart(), Math.max(1, Number(seconds)) * 1000);
+  }
+  function chartNote(data) {
+    const rv = data.rvol || {};
+    const usual = rv.sessions >= (rv.min_sessions || 1) ? `usual volume from ${rv.sessions} past sessions`
+      : `no usual-volume line: it needs ${rv.min_sessions} past sessions, ${rv.sessions || 0} in the data`;
+    const upd = data.refresh_in === null || data.refresh_in === undefined ? "market closed, not updating" : "updates at every candle close";
+    return `${data.sessions.length} session${data.sessions.length === 1 ? "" : "s"} · updated ${data.generated} (${upd}) · ${usual} · ${data.vwap_note}`;
+  }
   async function loadChart(force) {
     if (!DETAIL.sym) return;
-    const sym = DETAIL.sym, ivl = DETAIL.interval;
+    const sym = DETAIL.sym, ivl = DETAIL.interval, seq = ++DETAIL.seq;
+    clearTimeout(DETAIL.timer); DETAIL.timer = null;
     try {
       const res = await fetch(`/api/chart/${encodeURIComponent(sym)}?interval=${ivl}`, { cache: "no-store" });
       const data = await res.json();
-      if (!res.ok || sym !== DETAIL.sym || ivl !== DETAIL.interval) return;
+      if (seq !== DETAIL.seq || sym !== DETAIL.sym || ivl !== DETAIL.interval) return;   // a newer request or another stock
+      if (!res.ok) throw new Error(data.error || res.statusText);
       DETAIL.chart = data;
       const box = $("chartBox");
       if (box) {
         Charts.draw(box, data, $("readout"));
-        $("chartNote").textContent = `${data.sessions.length} session${data.sessions.length === 1 ? "" : "s"} · updated ${data.generated} · ${data.vwap_note}`;
+        $("chartNote").textContent = chartNote(data);
       }
-    } catch (err) { const box = $("chartBox"); if (box) box.innerHTML = '<p class="muted">Chart unavailable.</p>'; }
+      scheduleChart(data.refresh_in);
+    } catch (err) {
+      if (seq !== DETAIL.seq) return;
+      const box = $("chartBox"); if (box && !DETAIL.chart) box.innerHTML = '<p class="muted">Chart unavailable.</p>';
+      scheduleChart(60);                                                                     // try again in a minute
+    }
   }
   async function loadDetail() {
     const sym = DETAIL.sym;
@@ -1031,31 +1054,31 @@
     $("detailQuote").innerHTML = `${num(d.ltp)} ${signed(d.chg_pct, 2, "%")} <span class="muted">${esc(d.company || "")} · ${esc(d.time)} IST</span>`;
     $("detailBody").innerHTML = detailHtml(d);
     $("detailBody").scrollTop = scroll;
-    if (DETAIL.chart && DETAIL.chart.symbol === sym && DETAIL.chart.interval === DETAIL.interval) Charts.draw($("chartBox"), DETAIL.chart, $("readout"));
+    if (DETAIL.chart && DETAIL.chart.symbol === sym && DETAIL.chart.interval === DETAIL.interval) {
+      Charts.draw($("chartBox"), DETAIL.chart, $("readout"));                                  // the body was re-rendered: redraw from the last chart
+      $("chartNote").textContent = chartNote(DETAIL.chart);
+    }
   }
   function openDetail(sym) {
     sym = String(sym || "").toUpperCase();
     if (!sym) return;
     const changed = sym !== DETAIL.sym;
     DETAIL.sym = sym; SELECTED = sym;
-    if (changed) { DETAIL.chart = null; DETAIL.lastBar = null; $("detailBody").innerHTML = '<p class="muted">Loading…</p>'; $("detailTitle").textContent = sym; $("detailQuote").textContent = ""; }
+    if (changed) { DETAIL.chart = null; scheduleChart(null); $("detailBody").innerHTML = '<p class="muted">Loading…</p>'; $("detailTitle").textContent = sym; $("detailQuote").textContent = ""; }
     $("detail").hidden = false;
     history.replaceState(null, "", `#stock=${encodeURIComponent(sym)}`);
     loadDetail().then(() => loadChart(true));
     rerender();
   }
   function closeDetail() {
-    $("detail").hidden = true; DETAIL.sym = null; SELECTED = null;
+    $("detail").hidden = true; DETAIL.sym = null; SELECTED = null; scheduleChart(null);
     if (/^#(stock|why)=/.test(location.hash)) history.replaceState(null, "", location.pathname);
     rerender();
   }
   function refreshDetailIfNeeded(s) {
     if (!DETAIL.sym || $("detail").hidden) return;
-    const row = STATE.rows[DETAIL.sym] || [...(s.bullish || []), ...(s.bearish || []), ...(s.neutral || [])].find((r) => r.symbol === DETAIL.sym);
-    const bar = row ? row.last_bar : null;
-    if (bar && bar !== DETAIL.lastBar) { DETAIL.lastBar = bar; loadChart(); }            // a new candle: redraw the chart
-    else if (DETAIL.interval === 1 && Date.now() - DETAIL.at > 60000) loadChart();
-    if (Date.now() - DETAIL.at > 10000) loadDetail();                                        // quote, gates, alerts
+    // The chart schedules its own reloads (loadChart); this keeps the quote, gates and alerts fresh.
+    if (Date.now() - DETAIL.at > 10000) loadDetail();
   }
   $("detailClose").addEventListener("click", closeDetail);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("detail").hidden && $("alertSettings").hidden) closeDetail(); });

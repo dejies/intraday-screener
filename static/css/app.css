@@ -194,9 +194,12 @@ tr.selected td:first-child { box-shadow: inset 3px 0 var(--accent); }
 .chart .xhair { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 2; }
 .chart .sess { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 1 3; }
 .chart .vol-up { fill: color-mix(in srgb, var(--bull) 45%, transparent); } .chart .vol-down { fill: color-mix(in srgb, var(--bear) 45%, transparent); }
+.chart .vol-up-hi { fill: var(--bull); } .chart .vol-down-hi { fill: var(--bear); }
+.chart .l-usual { stroke: var(--text); fill: none; stroke-width: 1.3; opacity: .8; }
 .chart .hist-up { fill: color-mix(in srgb, var(--bull) 60%, transparent); } .chart .hist-down { fill: color-mix(in srgb, var(--bear) 60%, transparent); }
 .chart-legend { font-size: 11.5px; color: var(--muted); display: flex; gap: 12px; flex-wrap: wrap; margin: 4px 0; }
 .chart-legend i { display: inline-block; width: 12px; height: 3px; vertical-align: middle; margin-right: 4px; }
+.chart-legend i.lg-usual { background: var(--text); opacity: .8; }
 .readout { font-size: 12px; min-height: 1.4em; font-variant-numeric: tabular-nums; }
 @media (max-width: 700px) {
   header { padding: 8px 12px; }

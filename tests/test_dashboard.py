@@ -200,6 +200,73 @@ def test_chart_data(stack, interval, sessions):
     assert d["series"]["vwap"][first_today] == pytest.approx((h + l + cl_) / 3, rel=1e-6)   # VWAP restarts each day
 
 
+def test_chart_usual_volume_matches_table_rvol(stack):
+    """The chart's "usual volume" line is the same-slot baseline behind the table's 5m RVOL."""
+    eng, c, cfg, app, path, syms = stack
+    cl = TestClient(app)
+    d5 = cl.get(f"/api/chart/{syms[0]}?interval=5").json()
+    assert d5["rvol"] == {"lookback": cfg.RVOL_LOOKBACK_SESSIONS, "min_sessions": cfg.RVOL_MIN_SESSIONS,
+                          "threshold": cfg.CANDLE_RVOL_THRESHOLD, "sessions": 12}          # the demo keeps 12 past sessions
+    assert d5["refresh_in"] is None                                                         # frozen demo clock: no reloads
+    row = next(r for r in eng.rows if r["symbol"] == syms[0])
+    bar = row["candle_rvol_detail"]["bar"]
+    i = next(k for k, r in enumerate(d5["candles"]) if r[0].startswith(d5["sessions"][-1]) and r[0].endswith(bar))
+    assert d5["candles"][i][6] is False and d5["candles"][i + 1][6] is True                 # last completed, then forming
+    assert d5["candles"][i][5] / d5["series"]["vol_usual"][i] == pytest.approx(row["candle_rvol"], rel=1e-6)   # JSON values are rounded
+    assert all(v is not None and v > 0 for v in d5["series"]["vol_usual"])                  # both shown sessions have a baseline
+    d15 = cl.get(f"/api/chart/{syms[0]}?interval=15").json()
+    u5 = {r[0]: v for r, v in zip(d5["candles"], d5["series"]["vol_usual"])}
+    r15, v15 = d15["candles"][-2], d15["series"]["vol_usual"][-2]
+    hh, mm = int(r15[0][11:13]), int(r15[0][14:16])
+    parts = [f"{r15[0][:11]}{(hh * 60 + mm + k) // 60:02d}:{(hh * 60 + mm + k) % 60:02d}" for k in (0, 5, 10)]
+    assert v15 == pytest.approx(sum(u5[p] for p in parts), rel=1e-6)                       # 15-min slot = its three 5-min slots
+    d1 = cl.get(f"/api/chart/{syms[0]}?interval=1").json()
+    assert d1["rvol"]["sessions"] == 12 and d1["series"]["vol_usual"][-1] > 0
+
+
+def test_slot_baseline_rules():
+    import numpy as np
+    import pandas as pd
+    from screener import indicators as ind
+    idx = pd.to_datetime(["2026-11-30 09:15", "2026-11-30 09:20", "2026-12-01 09:15",          # 12-01 has no 09:20 candle
+                          "2026-12-02 09:15", "2026-12-02 09:20"])
+    df = pd.DataFrame({"open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, "volume": [100, 40, 300, 50, 99]}, index=idx)
+    day = pd.Timestamp("2026-12-02").date()
+    usual, found = ind.slot_baseline(df, [day], lookback=20, min_sessions=2)
+    assert found == {day: 2} and usual.iloc[3] == 200 and usual.iloc[4] == 20                 # a missing slot counts as 0
+    assert np.isnan(usual.iloc[:3]).all()                                                    # only the asked days get values
+    usual, _ = ind.slot_baseline(df, [day], lookback=1, min_sessions=1)
+    assert usual.iloc[3] == 300 and usual.iloc[4] == 0                                      # lookback = the latest sessions
+    usual, found = ind.slot_baseline(df, [day], lookback=20, min_sessions=3)
+    assert found == {day: 2} and np.isnan(usual).all()                                       # too few sessions: no line
+
+
+@pytest.mark.parametrize("hm,interval,speed,expected", [
+    ("10:02:30", 5, 1, 155.0),     # 5-min candle closes 10:05, + 5 s settle
+    ("10:05:00", 5, 1, 305.0),     # exactly on a close: the next one
+    ("09:00:00", 5, 1, 1205.0),    # before the open: the first candle closes 09:20
+    ("09:15:00", 1, 1, 65.0),
+    ("15:27:00", 15, 1, 185.0),    # the 15:15 candle closes at 15:30
+    ("15:29:30", 1, 1, 35.0),
+    ("15:30:00", 1, 1, None),      # market closed
+    ("10:02:30", 5, 10, 15.5),     # demo clock 10x
+    ("10:02:30", 5, 0, None),      # frozen demo clock
+])
+def test_chart_refresh_in(hm, interval, speed, expected):
+    from datetime import datetime
+    from screener.engine import chart_refresh_in
+    now = datetime.strptime(f"2026-12-02 {hm}", "%Y-%m-%d %H:%M:%S")                       # a Wednesday
+    assert chart_refresh_in(now, interval, 5, speed) == expected
+    assert chart_refresh_in(datetime(2026, 12, 5, 11, 0), 5, 5) is None                     # Saturday
+
+
+def test_cached_client_passes_the_demo_clock_speed():
+    from screener.cache import CachedClient
+    fake_store = SimpleNamespace(label="memory")
+    assert CachedClient(SimpleNamespace(label="demo", speed=20.0), fake_store).speed == 20.0   # demo mode: 20x clock
+    assert CachedClient(SimpleNamespace(label="dhan"), fake_store).speed == 1.0               # live: real time
+
+
 def test_stock_detail_and_404s(stack):
     eng, c, cfg, app, path, syms = stack
     cl = TestClient(app)

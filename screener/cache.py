@@ -36,6 +36,11 @@ class CachedClient:
     def now(self) -> datetime:
         return self.inner.now()
 
+    @property
+    def speed(self) -> float:
+        """Simulated seconds per real second (the demo clock); 1 for the real market."""
+        return getattr(self.inner, "speed", 1.0)
+
     def ltp(self, instruments):
         return self.inner.ltp(instruments)
 
