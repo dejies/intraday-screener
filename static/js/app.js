@@ -908,23 +908,6 @@
     fillFilterOptions(lastState || {}); rerender();
   });
 
-  // ---------- "why?" view ----------
-  const GATE_ICON = { pass: ["ok", "✓"], fail: ["no", "✗"], na: ["na", "?"] };
-  function explainHtml(d) {
-    const filt = d.passes_filters ? '<span class="up">✓ passes the hard filters</span>' : `<span class="down">✗ hard filters: ${esc((d.filter_reasons || []).join("; "))}</span>`;
-    const parts = (d.score_detail || []).map((p) => `<tr><td>${esc(p.label)} <span class="muted">(weight ${p.weight})</span></td><td>${p.available ? `${num(p.points, 1)} / ${num(p.max, 1)}` : '<span class="muted">n/a</span>'}</td><td class="muted">${esc(p.detail)}</td></tr>`).join("");
-    const score = d.setup_score === null || d.setup_score === undefined ? '<p class="muted">Not scored (hard filter or no intraday indicators).</p>'
-      : `<p><strong>Setup score ${d.setup_score}</strong> (${esc(d.score_label)}) = ${num(d.score_points, 1)} points of ${num(d.score_denominator, 1)} available × 100. <span class="muted">A scanner score, not a probability of profit.</span></p><table class="xtable">${parts}</table>`;
-    const strategies = (d.strategies || []).map((r) => {
-      const life = (d.candidates || {})[r.key];
-      const head = `<strong>${esc(r.name)}</strong> <span class="stag ${r.qualified ? "qualified" : "off"}">${esc(r.short)}</span> ${esc(r.summary)}${life ? ` · candidate <span class="st ${life.state}">${esc(life.state)}</span> since ${esc(life.since)}` : ""}`;
-      const gates = (r.gates || []).map((g) => { const [cls, icon] = GATE_ICON[g.status] || ["", "·"]; return `<li><span class="${cls}">${icon}</span> <strong>${esc(g.code)}</strong> ${esc(g.need)} <span class="muted">— ${esc(g.text)}</span></li>`; }).join("");
-      return `<div>${head}<ul class="gates">${gates}</ul></div>`;
-    }).join("");
-    const evs = (d.events || []).map((e) => `<li>${esc(e.time)} ${esc((META[e.strategy] || {}).short || e.strategy)} ${esc(e.event)} · score ${e.score ?? "—"}</li>`).join("");
-    return `<p>${filt}</p>${score}${strategies}${evs ? `<p><strong>Candidate lifecycle today</strong></p><ul class="gates">${evs}</ul>` : ""}
-      <p class="muted">✓ pass · ✗ fail · ? data unavailable (blocks the strategy unless the gate is in skip_if_missing). Change the thresholds on the Settings page (config ${esc(d.config_id)}).</p>`;
-  }
   document.addEventListener("click", (e) => {
     const a = e.target.closest("a.sym");
     if (!a) return;
@@ -935,70 +918,18 @@
   // ---------- stock detail drawer ----------
   // The chart reloads itself when its candle closes (the server sends `refresh_in`), so it keeps up on
   // every candle size and for stocks that aren't in the table. `seq` drops replies to older requests.
-  let DETAIL = { sym: null, interval: Number(store.get("chartInterval")) || 5, data: null, chart: null, at: 0, timer: null, seq: 0 };
-  const kv = (pairs) => `<div class="kv">${pairs.filter(([, v]) => v !== undefined).map(([k, v]) => `<div><span>${esc(k)}</span>${v}</div>`).join("")}</div>`;
-  const pctRow = (label, o) => `<tr><td>${esc(label)}</td>${["5m", "15m", "30m", "60m", "day"].map((h) => `<td>${o && o[h] !== null && o[h] !== undefined ? signed(o[h], 2) : '<span class="muted">—</span>'}</td>`).join("")}</tr>`;
-  function watchHtml(list) {
-    if (!list || !list.length) return "";
-    const what = (w) => w.outcome === "broke" ? `<span class="up">broke ${esc((w.broke_at || "").slice(11, 16))} (after ${num(w.minutes_to_break, 1)} min)</span>`
-      : w.outcome === "no_break" ? '<span class="muted">no break</span>' : w.outcome === "no_data" ? '<span class="muted">no data</span>'
-      : w.broke_at ? `<span class="up">broke ${esc(w.broke_at.slice(11, 16))}</span>, measuring` : `measuring, ${num(w.minutes_left, 0)} min left`;
-    return `<h3>Breakout watch today</h3><ul class="gates">${list.map((w) => `<li>${esc((w.time || "").slice(0, 5))} <span class="wk wk-${esc(w.kind)}">${w.kind === "coiling" ? "COILING" : "PRESSING"}</span>
-      ${esc(w.zone || w.level_name)} at ₹${num(w.price)} · ${what(w)} <span class="muted">· best ${signed(w.max_gain_pct, 2, "%")}, worst ${signed(w.max_drop_pct, 2, "%")}</span></li>`).join("")}</ul>`;
-  }
-  function detailHtml(d) {
-    const rv = d.rvol || {}, dd = rv.day_detail || {}, cd = rv.candle_detail || {}, lv = d.levels || {}, iv = d.indicators || {}, q = d.quality || {};
-    const ret = d.returns || {};
-    const alerts = (d.alerts || []).map((a) => `<li>${esc(a.time)} ${sevChip(a.severity)} ${esc(kindLabel(a))}${a.strategy ? ` · ${esc(stratName(a))}` : ""} <span class="muted">— ${esc(a.text || "")}</span></li>`).join("");
+  let DETAIL = { sym: null, interval: Number(store.get("chartInterval")) || 5, chart: null, at: 0, timer: null, seq: 0 };
+  // The panel is the chart only; it is rendered once per stock (the chart redraws itself inside #chartBox).
+  function detailHtml() {
+    const sw = (color, label) => `<span><i style="background:${color}"></i>${label}</span>`;
     return `
       <div class="ivbtns" role="group" aria-label="Candle size">${[1, 5, 15].map((m) => `<button data-iv="${m}" aria-pressed="${m === DETAIL.interval}">${m}m</button>`).join("")}</div>
       <span class="muted" id="chartNote"></span>
-      <div class="chart-legend"><span><i style="background:#d97706"></i>VWAP</span><span><i style="background:#2563eb"></i>EMA 9</span><span><i style="background:#7c3aed"></i>EMA 20</span>
-        <span><i style="background:#0891b2"></i>opening range</span><span><i style="background:var(--muted)"></i>PDH / PDL</span><span>faded candle = still forming</span>
-        <span title="Average volume of the same time slot over the previous ${CFG.day_rvol_sessions ?? 20} sessions, the baseline of the table's 5m RVOL. Volume ÷ this line = that candle's RVOL."><i class="lg-usual"></i>usual volume at this time (bar above it = RVOL &gt; 1×)</span>
-        <span>solid volume bar = RVOL ≥ ${CFG.candle_rvol_threshold ?? 2}×</span></div>
+      <div class="chart-legend">${sw("#d97706", "VWAP")}${sw("#2563eb", "EMA 9")}${sw("#7c3aed", "EMA 20")}${sw("#0891b2", "EMA 50")}${sw("#db2777", "EMA 200")}
+        <span title="Average volume of the same time slot over the previous ${CFG.day_rvol_sessions ?? 20} sessions, the baseline of the table's 5m RVOL. Volume ÷ this line = that candle's RVOL."><i class="lg-usual"></i>usual volume at this time</span>
+        <span>solid bar = RVOL ≥ ${CFG.candle_rvol_threshold ?? 2}×</span><span>faded = candle still forming</span></div>
       <div id="chartBox"><p class="muted">Loading chart…</p></div>
-      <div class="readout" id="readout"></div>
-      <h3>Quote</h3>
-      ${kv([["LTP", num(d.ltp)], ["Change", signed(d.chg_pct, 2, "%")], ["Open", num(d.open)], ["Day high", num(d.day_high)], ["Day low", num(d.day_low)],
-        ["Gap", signed(d.gap_pct, 2, "%")], ["Sector", esc(d.sector || "—")], ["Industry", esc(d.industry || "—")], ["Series", esc(d.series || "—")],
-        ["Vote bias", `${esc(d.bias || "—")} (${d.vote_score ?? "—"}/${SCORE_MAX})`]])}
-      <h3>Strategies and setup score</h3>
-      ${explainHtml(d)}
-      <h3>Relative strength: stock, sector, NIFTY 50</h3>
-      <table class="xtable"><thead><tr><th></th><th>5m</th><th>15m</th><th>30m</th><th>60m</th><th>day</th></tr></thead><tbody>
-        ${pctRow("Stock return %", ret.stock)}${pctRow(`Sector return % (${d.sector || "—"})`, ret.sector)}${pctRow("NIFTY 50 return %", ret.nifty)}
-        ${pctRow("Sector vs Nifty", ret.sector_rs)}${pctRow("Stock vs sector", ret.vs_sector)}</tbody></table>
-      <p class="muted">Percentile in its sector: ${ret.sector_pctile ?? "—"} of ${ret.sector_peer_count ?? 0} peers.</p>
-      <h3>Volume (RVOL) and its baseline</h3>
-      ${kv([["Day RVOL", rv.day !== null && rv.day !== undefined ? `${num(rv.day, 2)}×` : "—"], ["Today to " + (dd.through || "—"), num(dd.today, 0)],
-        ["Usual to the same time", num(dd.baseline, 0)], ["Sessions in baseline", `${dd.sessions ?? "—"} (min ${dd.min_sessions ?? "—"})`],
-        ["5m RVOL", rv.candle !== null && rv.candle !== undefined ? `${num(rv.candle, 2)}× (${esc(cd.bar || "")})` : "—"],
-        ["That candle / usual", `${num(cd.volume, 0)} / ${num(cd.baseline, 0)}`], ["Forming candle", cd.live_rvol !== null && cd.live_rvol !== undefined ? `${num(cd.live_rvol, 2)}× LIVE` : "—"],
-        ["Bar RVOL (1-min)", rv.bar !== null && rv.bar !== undefined ? `${num(rv.bar, 2)}× (${esc((rv.bar_time || "").slice(11, 16))})` : "—"],
-        ["Price · volume", rv.pv_price_pct !== null && rv.pv_price_pct !== undefined
-          ? `${esc(rv.pv_label)} <span class="muted">(last ${rv.pv_bars} min: ${num(rv.pv_price_pct)}% on ${num(rv.pv_vol_ratio, 1)}× volume)</span>` : "—"]])}
-      <h3>Indicators (completed candles)</h3>
-      ${kv([["MACD", `${num(iv.macd, 3)} / ${num(iv.macd_signal, 3)} · hist ${num(iv.macd_hist, 3)}`], ["MACD state", esc((iv.macd_state || "—").replace(/_/g, " "))],
-        ["15-min MACD", esc((iv.macd15_state || "—").replace(/_/g, " "))], ["RSI", `${num(iv.rsi, 1)} (${iv.rsi_slope > 0 ? "↗" : iv.rsi_slope < 0 ? "↘" : "→"})`],
-        ["ADX · +DI · −DI", `${num(iv.adx, 1)} · ${num(iv.plus_di, 1)} · ${num(iv.minus_di, 1)} ${iv.adx_rising ? "↗" : iv.adx_rising === false ? "↘" : ""}`],
-        ["EMA 9 / 20 / 50 / 200", `${num(iv.ema9)} / ${num(iv.ema20)} / ${num(iv.ema50)} / ${num(iv.ema200)}`], ["VWAP", `${num(iv.vwap)} (${signed(iv.vwap_dist_pct, 2, "%")})`],
-        ["VWAP slope", iv.vwap_slope_pct !== null && iv.vwap_slope_pct !== undefined ? signed(iv.vwap_slope_pct, 3, "%") : "—"], ["ATR daily / 5-min", `${num(iv.atr_pct, 2)}% / ${num(iv.atr_intraday_pct, 2)}%`],
-        ["Bollinger width", `${num(iv.bb_bandwidth, 2)}%${iv.bb_squeeze ? " · SQUEEZE" : ""}`], ["OBV · MFI", `${esc(iv.obv_trend || "—")} · ${num(iv.mfi, 0)}`]])}
-      <h3>Levels</h3>
-      ${kv([["Opening range", lv.or_complete ? `${num(lv.or_low)} – ${num(lv.or_high)}` : "forming"], ["PDH / PDL", `${num(lv.pdh)} / ${num(lv.pdl)}`],
-        ["Prev close", num(lv.pdc)], ["52-week", `${num(lv.w52_low)} – ${num(lv.w52_high)}`], ["Pivot · CPR", `${num(lv.pivot)} · ${num(lv.cpr_bc)}–${num(lv.cpr_tc)}`],
-        ["R1 / S1", `${num(lv.r1)} / ${num(lv.s1)}`], ["R2 / S2", `${num(lv.r2)} / ${num(lv.s2)}`],
-        ["Fresh break", d.breakout_level ? `${esc(d.breakout_level.name)} ${num(d.breakout_level.level)} (${esc(d.breakout_level.bar)})` : "—"]])}
-      ${watchHtml(d.watch)}
-      <h3>Alerts today</h3>
-      ${alerts ? `<ul class="gates">${alerts}</ul>` : '<p class="muted">None for this stock.</p>'}
-      <h3>Data quality</h3>
-      ${kv([["Data state", esc(q.data_state || "—")], ["Last candle", esc(q.last_bar || "—")], ["Completed candles", num(q.completed_bars, 0)],
-        ["Daily candles", num(q.daily_bars, 0)], ["RVOL sessions", q.rvol_sessions ?? "—"], ["Last price update", esc(q.last_ltp_update || "—")],
-        ["Last trade (feed)", esc(q.last_trade || "—")], ["Full indicator scan", q.deep_scan === false ? "no (outside the deep scan)" : "yes"],
-        ["Unavailable", q.unavailable && q.unavailable.length ? esc(q.unavailable.join(", ")) : "none"]])}
-      <p class="muted">${esc(DISCLAIMER || "For learning only.")}</p>`;
+      <div class="readout" id="readout"></div>`;
   }
   function scheduleChart(seconds) {
     clearTimeout(DETAIL.timer); DETAIL.timer = null;
@@ -1009,7 +940,8 @@
     const rv = data.rvol || {};
     const usual = rv.sessions >= (rv.min_sessions || 1) ? `usual volume from ${rv.sessions} past sessions`
       : `no usual-volume line: it needs ${rv.min_sessions} past sessions, ${rv.sessions || 0} in the data`;
-    const upd = data.refresh_in === null || data.refresh_in === undefined ? "market closed, not updating" : "updates at every candle close";
+    const upd = data.refresh_in === null || data.refresh_in === undefined ? "market closed, not updating"
+      : `next update ${data.next_update || "at the candle close"}, after each ${data.interval}-min candle closes`;
     return `${data.sessions.length} session${data.sessions.length === 1 ? "" : "s"} · updated ${data.generated} (${upd}) · ${usual} · ${data.vwap_note}`;
   }
   async function loadChart(force) {
@@ -1030,44 +962,33 @@
       scheduleChart(data.refresh_in);
     } catch (err) {
       if (seq !== DETAIL.seq) return;
-      const box = $("chartBox"); if (box && !DETAIL.chart) box.innerHTML = '<p class="muted">Chart unavailable.</p>';
+      const box = $("chartBox"); if (box && !DETAIL.chart) box.innerHTML = `<p class="muted">${esc(err.message || "Chart unavailable.")}</p>`;
       scheduleChart(60);                                                                     // try again in a minute
     }
   }
-  async function loadDetail() {
+  // The header (price, change, company) only; the chart below reloads on its own schedule.
+  async function loadQuote() {
     const sym = DETAIL.sym;
     if (!sym) return;
     DETAIL.at = Date.now();
-    let d;
     try {
       const res = await fetch(`/api/stock/${encodeURIComponent(sym)}`, { cache: "no-store" });
-      d = await res.json();
-      if (!res.ok) throw new Error(d.error || res.statusText);
-    } catch (err) {
-      $("detailBody").innerHTML = `<p class="muted">${esc(err.message || "Could not load this stock.")}</p>`;
-      return;
-    }
-    if (sym !== DETAIL.sym) return;
-    DETAIL.data = d;
-    const scroll = $("detailBody").scrollTop;
-    $("detailTitle").textContent = d.symbol;
-    $("detailQuote").innerHTML = `${num(d.ltp)} ${signed(d.chg_pct, 2, "%")} <span class="muted">${esc(d.company || "")} · ${esc(d.time)} IST</span>`;
-    $("detailBody").innerHTML = detailHtml(d);
-    $("detailBody").scrollTop = scroll;
-    if (DETAIL.chart && DETAIL.chart.symbol === sym && DETAIL.chart.interval === DETAIL.interval) {
-      Charts.draw($("chartBox"), DETAIL.chart, $("readout"));                                  // the body was re-rendered: redraw from the last chart
-      $("chartNote").textContent = chartNote(DETAIL.chart);
-    }
+      const d = await res.json();
+      if (!res.ok || sym !== DETAIL.sym) return;
+      $("detailTitle").textContent = d.symbol;
+      $("detailQuote").innerHTML = `${num(d.ltp)} ${signed(d.chg_pct, 2, "%")} <span class="muted">${esc(d.company || "")} · ${esc(d.time)} IST</span>`;
+    } catch {}                                                                                 // keep the last quote
   }
   function openDetail(sym) {
     sym = String(sym || "").toUpperCase();
     if (!sym) return;
     const changed = sym !== DETAIL.sym;
     DETAIL.sym = sym; SELECTED = sym;
-    if (changed) { DETAIL.chart = null; scheduleChart(null); $("detailBody").innerHTML = '<p class="muted">Loading…</p>'; $("detailTitle").textContent = sym; $("detailQuote").textContent = ""; }
+    if (changed) { DETAIL.chart = null; scheduleChart(null); $("detailBody").innerHTML = detailHtml(); $("detailTitle").textContent = sym; $("detailQuote").textContent = ""; }
     $("detail").hidden = false;
     history.replaceState(null, "", `#stock=${encodeURIComponent(sym)}`);
-    loadDetail().then(() => loadChart(true));
+    loadQuote();
+    loadChart(true);
     rerender();
   }
   function closeDetail() {
@@ -1077,8 +998,8 @@
   }
   function refreshDetailIfNeeded(s) {
     if (!DETAIL.sym || $("detail").hidden) return;
-    // The chart schedules its own reloads (loadChart); this keeps the quote, gates and alerts fresh.
-    if (Date.now() - DETAIL.at > 10000) loadDetail();
+    // The chart schedules its own reloads (loadChart); this keeps the price in the header fresh.
+    if (Date.now() - DETAIL.at > 10000) loadQuote();
   }
   $("detailClose").addEventListener("click", closeDetail);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("detail").hidden && $("alertSettings").hidden) closeDetail(); });
