@@ -683,6 +683,7 @@ class ScreenerEngine:
         self.alerts = AlertCentre(cfg, store, source=getattr(client, "label", None))   # spec M8
         self.token_status = None                # set by app.py in live mode: TokenManager.status
         self.news_status = None                 # set by app.py: NewsManager.brief (World news tab count)
+        self.announce_status = None             # set by app.py: AnnouncementManager.brief (Announcements window)
         self.alert_rules = AlertRules(cfg)
         self.monitor = SystemMonitor(cfg)
         self._strategy_meta = strat.strategy_meta(cfg)
@@ -750,6 +751,30 @@ class ScreenerEngine:
         except Exception as exc:
             log.warning("News status failed: %s", exc)
             return None
+
+    def _announce_status(self) -> dict | None:
+        fn = getattr(self, "announce_status", None)
+        if fn is None:
+            return None
+        try:
+            return fn()
+        except Exception as exc:
+            log.warning("Announcements status failed: %s", exc)
+            return None
+
+    def price_info(self, symbol: str) -> dict:
+        """Latest price, previous close and change for a symbol (the Announcements window); in_scan = this
+        screener follows it (its detail panel works)."""
+        sym = str(symbol).upper()
+        daily = self.daily.get(sym)
+        ltp, pdc = self.prices.get(sym), (daily.pdc if daily else None)
+        return {"ltp": ltp, "pdc": pdc, "chg_pct": (ltp / pdc - 1) * 100 if ltp and pdc else None,
+                "in_scan": sym in self._symbol_set()}
+
+    def _symbol_set(self) -> set:
+        if getattr(self, "_symset", (None, None))[0] is not self.symbols:
+            self._symset = (self.symbols, set(self.symbols))
+        return self._symset[1]
 
     def _auth_alert(self, message: str) -> None:
         rule = self.cfg.ALERT_RULES.get("auth", {})
@@ -1336,6 +1361,7 @@ class ScreenerEngine:
                 "session_day": self.session_day,
                 "token": self._token_status(),
                 "news": self._news_status(),
+                "announce": self._announce_status(),
                 "watch": self.watch.brief(),
                 "ready": self.ready,
                 "last_ltp_update": self.last_ltp_update.strftime("%H:%M:%S") if self.last_ltp_update else None,

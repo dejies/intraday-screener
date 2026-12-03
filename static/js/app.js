@@ -595,6 +595,11 @@
       else tone(a.direction === "down" ? 440 : 880, 0, 0.35);
     } catch {}
   }
+  // the floating Announcements window (announce.js) beeps through the same sound switch
+  window.ScreenerSound = {
+    on: () => !!(PREFS.sound && audioCtx),
+    beep: (dir) => { if (PREFS.sound && audioCtx) beep({ severity: "HIGH", direction: dir === "down" ? "down" : "up" }, true); },
+  };
   async function unlockAudio() {
     try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); await audioCtx.resume(); } catch {}
   }
@@ -743,6 +748,7 @@
   function renderLegend(c) {
     $("legend").innerHTML = `
       <p><strong>Alert centre.</strong> Every alert is created on the server when something <em>changes</em> (a stock qualifies or stops qualifying, a score or RVOL crosses a threshold, RS turns positive, a MACD cross, a VWAP reclaim or loss, a breakout, a volume spike, the feed going down or stale, a data failure), never on a page refresh. It is saved in the database with the values that triggered it and a unique key, so a restart neither loses nor repeats it. Severity is an operational priority (CRITICAL feed or system problems, HIGH strong setups, MEDIUM indicator events, LOW information), not a prediction. Indicator alerts cover candidates and stocks scoring at least ${CFG.alert_watch_min ?? 50}, with a per-stock cooldown. Every alert appears in the <em>alert bar</em> at the bottom of the page, which shows the newest one and flashes; click it or press <kbd>A</kbd> to open the full alert centre, and <kbd>Esc</kbd> or <kbd>A</kbd> to close it (drag its top edge to resize). <em>Alert settings</em> chooses what also pops up over the page (by default only CRITICAL feed and system problems), plays a sound (off until you switch it on; it plays with the bar open or closed) or sends a desktop notification while the tab is in the background; the centre always keeps everything. Filter, acknowledge, or pick a date to see older days. Alerts are informational and need your own check: they are not buy or sell instructions.</p>
+      <p><strong>Announcements.</strong> The floating <em>📢 Announcements</em> window (bottom right; <kbd>N</kbd> opens or closes it) reads NSE's corporate filings every 15 minutes between 05:00–09:15 and 15:30–23:00 IST, labels them bullish, bearish, watch (direction unknown) or routine with the keyword rules in <code>announcement_rules.json</code>, folds duplicates (the same filing again, its XBRL copy, one piece of news filed under several categories) and groups each stock's filings for the next session into one card. A new bullish or bearish card beeps and opens the window. The rules tell what kind of news a filing is, not how big it is: open the filing.</p>
       <p><strong>Strategies (tabs).</strong> After the hard filters, every stock with intraday indicators is checked against three independent strategies, each with its own gates (all thresholds in <code>config.STRATEGIES</code>): <em>Strong Momentum</em> (MOM), <em>Early Breakout</em> (BRK) and <em>Sector Leaders</em> (LDR). A stock can qualify for several. A gate whose data is missing blocks the strategy and is shown as “?”. Click any symbol to see every gate with its value.</p>
       <p><strong>Setup score (0–100).</strong> Cumulative RVOL ${c.score_weights.cum_rvol}, stock vs sector ${c.score_weights.vs_sector}, sector vs Nifty ${c.score_weights.sector_rs}, MACD ${c.score_weights.macd}, VWAP position and slope ${c.score_weights.vwap}, ADX and direction ${c.score_weights.adx}, RSI ${c.score_weights.rsi}, EMA alignment ${c.score_weights.ema}. Each part is a clamped linear scale, so no single value can dominate. Missing parts are left out and the score is points ÷ the points that could be scored (shown as “/85” when below 100). Labels: ${c.score_labels.map(([f, n]) => `${n} ≥ ${f}`).join(", ")}; with fewer than ${c.score_min_denominator} scorable points the label is withheld. <strong>It ranks setups; it is not a probability of profit.</strong></p>
       <p><strong>Candidate lifecycle.</strong> <span class="st new">NEW</span> for ${c.candidate.new_min} min after qualifying, then active; <span class="st weakening">weakening</span> when it stops qualifying; <span class="st removed">removed</span> after ${c.candidate.grace_min} more minutes without requalifying (shown greyed for ${c.candidate.removed_min} min). A change must hold ${c.candidate.confirm_s} s to count. Every change is listed under “Candidate changes” and saved in the database.</p>
@@ -1182,6 +1188,7 @@
   function handleSnapshot(s) {
     renderAll(s);
     ingestAlerts(s);
+    if (window.AnnounceWindow) window.AnnounceWindow.updated(s.announce || null);
     if (!booted) {
       booted = true;
       if (location.hash === "#test-alert") testAlert();
