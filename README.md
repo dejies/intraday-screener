@@ -436,6 +436,7 @@ python history.py status --symbol TCS            # one symbol with exact candle 
 | **Sector strength** | each sector's index value (where it has one), day %, RS vs NIFTY 50 for 5/15/30/60 min and the day, state and rank. Sortable |
 | **Filter bar** | sector, strategy, minimum setup score, minimum Day RVOL, **Chg % from … to …** (change today vs the previous close), direction (vote bias). Applies to the candidate and vote tables. The Chg % band is checked on the server across every stock before the tables are cut to their row limit, and saved as a setting (`TABLE_CHG_PCT_MIN` / `MAX`); the others are remembered in this browser and filter the rows already on the page |
 | **Tabs** | All candidates · Strong Momentum · Early Breakout · Sector Leaders · Bullish / Bearish (votes) · Breakout watch · World news |
+| **Announcements** | floating window, bottom right: NSE corporate filings labelled bullish / bearish, one card per stock; **N** opens / closes it ([details](#announcements-window-nse-corporate-filings)) |
 | **Tables** | click a header to sort (again to reverse, a third time for the default order); rows are updated in place, NEW / weakening / removed candidates are marked, rows with a fresh alert are highlighted |
 | **Stock detail** (click a row) | 1m / 5m / 15m candles with VWAP, EMA 9 / 20, opening range and PDH / PDL lines, volume, MACD, RSI and ADX panels with a crosshair readout; quote; every strategy gate and score component; stock vs sector vs NIFTY returns per horizon; RVOL with its baseline; indicators; levels; today's alerts for the stock; data quality. Link to it with `#stock=SYMBOL` |
 | **Alert bar** (bottom of the page) | the newest alert in one line, flashing in its severity colour, with the unread counts; click it, the 🔔 badge or press <kbd>A</kbd> to open the alert centre, <kbd>Esc</kbd> or <kbd>A</kbd> to close it, drag its top edge to resize (see [Alert centre](#alert-centre)) |
@@ -842,6 +843,53 @@ site. Nothing is summarised by AI, and no Dhan request is used.
 - Stories are de-duplicated (same link, or the same headline from two feeds), tagged by keyword rules,
   and kept for 3 days (`NEWS_KEEP_DAYS`) in the database's `news` table (schema v8).
 
+## Announcements window (NSE corporate filings)
+
+A floating **📢 Announcements** window (bottom right, above the alert bar) labels the companies' filings on
+NSE bullish or bearish with a rule engine, and alerts you to the new ones (`screener/announcements.py`,
+`static/js/announce.js`). It reads NSE's public RSS of corporate announcements (the file nseindia.com
+links as its "Corporate announcements" RSS) with a plain download: no Dhan request, nothing scraped.
+
+- **When:** every 15 minutes (`ANNOUNCE_INTERVAL_MIN`) between **05:00–09:15** and **15:30–23:00** IST,
+  every day (`ANNOUNCE_WINDOWS`), plus a check at startup inside those times and **Check now** in the
+  window (works any time). No checks during market hours or overnight. A check missed while the
+  computer slept is made on waking if it's still inside a window.
+- **What it keeps:** filings of listed stocks: the company name matched to `watchlist.csv`, or the NSE
+  symbol at the start of the attachment's file name. Mutual-fund NAVs (most of the feed), debt issuers
+  and REITs are skipped.
+- **Rules:** `announcement_rules.json`, checked top to bottom: *bullish* / *bearish* rules with a weight (1 weak,
+  2 moderate, 3 strong), *watch* (important, direction unknown: results, fund raising, mergers, exchange
+  questions) and *ignore* (routine: NAVs, newspaper ads, trading window, investor meets, debt filings…).
+  A filing's score = bullish weights − bearish weights. Phrases are plain words with `*` (any ending), `~`
+  (words in between) and `re:` (a regular expression); the file explains them. Edit it while the app
+  runs: it's reloaded at the next check, the filings already there are re-labelled, and a mistake is
+  shown in the window (the last good rules stay in use). The window's **rules** link lists them.
+- **Duplicates removed:** the same filing seen again (same link), the same text filed twice, the XBRL copy
+  NSE asks for next to most PDF filings, and one piece of news filed under several categories (e.g. a
+  resignation filed as *Resignation*, *Change in Management* and its XBRL copy). They're folded into one
+  line ("also filed 16:20 XBRL").
+- **Grouped per stock:** every filing a stock makes between one session's open and the next open is one
+  card, so two filings for a stock are one alert. Filings after 09:15 belong to the next session; Friday
+  evening's to Monday's. The window shows today's session until 15:30, then the next one; older ones are
+  in its date list.
+- **Alerts:** a card alerts when it has a filing whose sentiment is in `ANNOUNCE_ALERT_ON` (bullish, bearish)
+  with a score of at least `ANNOUNCE_MIN_WEIGHT` (2), and the stock is inside your price band
+  (`ANNOUNCE_PRICE_BAND`, using `MIN_PRICE` / `MAX_PRICE`). A new alert beeps once per check (with the
+  dashboard's sound switch on, and the window's 🔔), flashes the window and opens it (untick *open on new
+  alerts* to stop that). Weaker filings, *watch* ones and stocks outside the band are under the Bullish /
+  Bearish / Other tabs.
+- **Using the window:** drag it by the title bar (double-click resets the place), **N** opens or closes it,
+  closing it or *Mark all read* marks the alerts read, and a click on an unread card marks that one. Symbols the
+  screener follows open the stock detail panel; *filing ↗* opens the PDF on NSE.
+- **Settings page:** *Announcements* (all of the above; switching it off needs a restart). Kept for 30 days
+  (`ANNOUNCE_KEEP_DAYS`) in the database's `announcements` table (schema v10).
+
+These are keyword rules: they tell you what *kind* of news a filing is (an order win, a buyback, an
+auditor resigning), not how big it is. An order worth 1% of sales and one worth half the company both
+score +2, so open the filing before reading anything into it. NSE's feed holds the current day only and
+restarts at midnight: a filing made between 23:00 and midnight is never seen by a check (the next is at
+05:00), and filings made during market hours (there are many) show up at 15:30.
+
 ## Access-token auto-renewal
 
 Dhan access tokens last 24 hours. Dhan's `RenewToken` call swaps a token that's **still valid** for a
@@ -925,6 +973,8 @@ screener/scoring.py     the 100-point setup score (bounded components, effective
 screener/candidates.py  candidate lifecycle (new / active / weakening / removed) and its events
 screener/alerts.py      alert centre: transition rules, severity, dedup / cooldown, feed monitor, persistence
 screener/watch.py       Breakout watch: coiling / pressing a level before the break, and the measured hit rate
+screener/announcements.py  NSE corporate announcements: feed, rule engine, duplicate folding, per-stock cards, schedule
+announcement_rules.json the bullish / bearish / watch / ignore rules for announcements (edit it)
 screener/dhan_client.py read-only DhanHQ v2 client (instruments, candles, LTP, company info)
 screener/universe.py    stock list + sector assignment (downloads, joins, Dhan→NSE sector crosswalk)
 screener/relative_strength.py  horizon returns, sector RS vs Nifty, stock vs sector, breadth

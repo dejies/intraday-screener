@@ -85,6 +85,20 @@ NEWS_FEEDS = [
 ]
 NEWS_SOURCES = tuple(f["name"] for f in NEWS_FEEDS)     # the ones switched on (Settings page)
 
+# NSE corporate announcements (screener/announcements.py): the dashboard's floating Announcements window.
+# NSE's public RSS of filings, labelled bullish / bearish by the rules in announcement_rules.json (edit it:
+# the app reloads it at the next check). Checked every ANNOUNCE_INTERVAL_MIN minutes, only inside
+# ANNOUNCE_WINDOWS (IST, every day): nothing during market hours or 23:00-05:00.
+ANNOUNCE_ENABLED = True
+ANNOUNCE_URL = "https://nsearchives.nseindia.com/content/RSS/Online_announcements.xml"
+ANNOUNCE_RULES_FILE = ROOT / "announcement_rules.json"
+ANNOUNCE_INTERVAL_MIN = 15
+ANNOUNCE_WINDOWS = ("05:00-09:15", "15:30-23:00")
+ANNOUNCE_ALERT_ON = ("bullish", "bearish")     # also "watch": results, fund raising, mergers (direction unknown)
+ANNOUNCE_MIN_WEIGHT = 2         # alert when the rules' score is at least this (1 weak, 2 moderate, 3 strong)
+ANNOUNCE_PRICE_BAND = True      # alert only for stocks inside MIN_PRICE / MAX_PRICE (when a band is set)
+ANNOUNCE_KEEP_DAYS = 30
+
 # --- Polling ------------------------------------------------------------------
 LTP_POLL_SECONDS = 5            # live prices: Dhan quote API allows 1 req/sec, 1000 instruments/req
 CANDLE_POLL_SECONDS = 60        # indicator refresh: one intraday-candle request per stock

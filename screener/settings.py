@@ -25,7 +25,8 @@ GATES = {
     "sector_leaders": ["SECTOR_RS", "STOCK_VS_SECTOR", "SECTOR_TOP_PCT", "CUM_RVOL", "ABOVE_VWAP", "EMA9_GT_EMA20"],
 }
 GROUPS = ["Universe and session", "Strategies", "Setup score", "Hard filters and votes", "Indicators and timeframes",
-          "Candidates", "Alerts", "Refresh intervals", "Access token", "Dashboard", "World news", "Breakout watch"]
+          "Candidates", "Alerts", "Refresh intervals", "Access token", "Dashboard", "World news", "Breakout watch",
+          "Announcements"]
 
 
 def F(key, label, type_, group, **kw) -> dict:
@@ -224,6 +225,19 @@ def _fields() -> list[dict]:
         F("WATCH_COOLDOWN_MIN", "One signal of a kind per stock per (min)", "int", GROUPS[11], min=0, max=375),
         F("WATCH_OUTCOME_MINUTES", "A hit: the level breaks within (min)", "int", GROUPS[11], min=2, max=60,
           help="by the breakout buffer, the breakout alert's own rule; also reported within 5 min"),
+
+        F("ANNOUNCE_ENABLED", "Check NSE corporate announcements (the floating Announcements window)", "bool", GROUPS[12],
+          restart=True, help="NSE's public RSS of filings, labelled bullish / bearish by the rules in announcement_rules.json"),
+        F("ANNOUNCE_INTERVAL_MIN", "Check every (min)", "int", GROUPS[12], min=5, max=60),
+        F("ANNOUNCE_WINDOWS", "Check only between (IST, every day)", "windows", GROUPS[12], max_items=6,
+          help="comma-separated from-to times; no checks outside them (the window's Check now always works)"),
+        F("ANNOUNCE_ALERT_ON", "Alert for", "multi", GROUPS[12], options=["bullish", "bearish", "watch"],
+          help="watch = important but direction unknown: results, fund raising, mergers, exchange questions"),
+        F("ANNOUNCE_MIN_WEIGHT", "Alert when the rules' score is at least", "int", GROUPS[12], min=1, max=5,
+          help="1 weak (dividend, director resigns) · 2 moderate (order win, rating change) · 3 strong (buyback, default); "
+               "weaker ones still show in the window"),
+        F("ANNOUNCE_PRICE_BAND", "Alert only for stocks inside the price band (Min / Max price)", "bool", GROUPS[12]),
+        F("ANNOUNCE_KEEP_DAYS", "Keep announcements for (days)", "int", GROUPS[12], min=1, max=90),
     ]
     for x in f:
         x.setdefault("restart", False)
@@ -335,6 +349,26 @@ def coerce(field: dict, raw):
                 out.append(v)
         if len(out) > field.get("max_items", 12):
             raise ValueError(f"at most {field['max_items']} times")
+        return sorted(out)
+    if t == "windows":
+        if raw is None:
+            raw = []
+        items = raw if isinstance(raw, (list, tuple)) else str(raw).replace(";", ",").split(",")
+        out = []
+        for x in items:
+            s = str(x).strip()
+            if not s:
+                continue
+            m = re.fullmatch(r"(\d{1,2})[:.](\d{2})\s*(?:-|–|to)\s*(\d{1,2})[:.](\d{2})", s)
+            if not m or int(m[1]) > 23 or int(m[2]) > 59 or int(m[3]) > 23 or int(m[4]) > 59:
+                raise ValueError(f"'{s}' isn't a window like 05:00-09:15")
+            a, b = f"{int(m[1]):02d}:{m[2]}", f"{int(m[3]):02d}:{m[4]}"
+            if b <= a:
+                raise ValueError(f"'{s}' must end after it starts")
+            if f"{a}-{b}" not in out:
+                out.append(f"{a}-{b}")
+        if len(out) > field.get("max_items", 6):
+            raise ValueError(f"at most {field['max_items']} windows")
         return sorted(out)
     raise ValueError(f"unknown type {t}")
 
