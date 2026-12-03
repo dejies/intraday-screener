@@ -195,6 +195,10 @@ def test_chart_data(stack, interval, sessions):
     assert all(len(v) == n for v in d["series"].values())
     assert d["candles"][-1][6] is True and d["series"]["rsi"][-1] is None             # forming candle: no indicators
     assert d["series"]["ema9"][-2] is not None
+    for k in ("ema9", "ema20", "ema50", "ema200", "vwap", "vol_usual", "macd", "rsi", "adx", "plus_di", "minus_di"):
+        assert k in d["series"], k                                                    # everything the chart draws
+    assert d["series"]["ema200"][-2] is not None                                       # the warm-up covers EMA 200
+    assert (d["next_update"] is None) == (d["refresh_in"] is None)
     first_today = next(i for i, r in enumerate(d["candles"]) if r[0].startswith(d["sessions"][-1]))
     o, h, l, cl_ = d["candles"][first_today][1:5]
     assert d["series"]["vwap"][first_today] == pytest.approx((h + l + cl_) / 3, rel=1e-6)   # VWAP restarts each day
@@ -258,6 +262,18 @@ def test_chart_refresh_in(hm, interval, speed, expected):
     now = datetime.strptime(f"2026-12-02 {hm}", "%Y-%m-%d %H:%M:%S")                       # a Wednesday
     assert chart_refresh_in(now, interval, 5, speed) == expected
     assert chart_refresh_in(datetime(2026, 12, 5, 11, 0), 5, 5) is None                     # Saturday
+
+
+def test_chart_timing_gives_the_market_time_of_the_next_reload():
+    """next_update = the candle close + settle on the market clock, whatever the demo speed."""
+    from datetime import datetime
+    from screener.engine import chart_timing
+    now = datetime(2026, 12, 3, 11, 2, 30)
+    assert chart_timing(now, 5, 5) == {"refresh_in": 155.0, "next_update": "11:05:05"}
+    assert chart_timing(now, 15, 5, speed=20) == {"refresh_in": 37.8, "next_update": "11:15:05"}
+    assert chart_timing(now, 1, 5)["next_update"] == "11:03:05"
+    assert chart_timing(datetime(2026, 12, 3, 15, 31), 5, 5) == {"refresh_in": None, "next_update": None}
+
 
 
 def test_cached_client_passes_the_demo_clock_speed():

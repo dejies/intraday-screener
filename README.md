@@ -487,7 +487,7 @@ python history.py status --symbol TCS            # one symbol with exact candle 
 | **Tabs** | All candidates · Strong Momentum · Early Breakout · Sector Leaders · Bullish / Bearish (votes) · Breakout watch · World news |
 | **Announcements** | floating window, bottom right: NSE corporate filings labelled bullish / bearish, one card per stock; **N** opens / closes it ([details](#announcements-window-nse-corporate-filings)) |
 | **Tables** | click a header to sort (again to reverse, a third time for the default order); rows are updated in place, NEW / weakening / removed candidates are marked, rows with a fresh alert are highlighted |
-| **Stock detail** (click a row) | 1m / 5m / 15m candles with VWAP, EMA 9 / 20, opening range and PDH / PDL lines, volume with a *usual volume* line (RVOL baseline), MACD, RSI and ADX panels with a crosshair readout; quote; every strategy gate and score component; stock vs sector vs NIFTY returns per horizon; RVOL with its baseline; indicators; levels; today's alerts for the stock; data quality. Link to it with `#stock=SYMBOL` |
+| **Stock chart** (click a stock) | The chart only: 1m / 5m / 15m candles with VWAP and EMA 9 / 20 / 50 / 200, volume with a *usual volume* line (RVOL baseline), an RVOL panel (volume ÷ usual), MACD, RSI and ADX / +DI / −DI panels, and a crosshair readout of every value. It reloads after each of its candles closes; the header shows the price and change. Link to it with `#stock=SYMBOL` |
 | **Alert bar** (bottom of the page) | the newest alert in one line, flashing in its severity colour, with the unread counts; click it, the 🔔 badge or press <kbd>A</kbd> to open the alert centre, <kbd>Esc</kbd> or <kbd>A</kbd> to close it, drag its top edge to resize (see [Alert centre](#alert-centre)) |
 | **Settings** (`/settings`) | see below |
 | **Backtests** (`/backtests`) | saved `backtest.py` runs: variants in-sample vs out-of-sample, equity curve, breakdowns, trades (see [Backtesting](#backtesting)) |
@@ -496,9 +496,11 @@ The chart's indicators are calculated on the server from completed candles (the 
 them), so the chart and the tables never disagree. In live-feed mode the table's VWAP is the
 exchange's; the chart's VWAP comes from the candles, and the panel says so.
 
-**Usual volume line (RVOL).** The volume panel's line is the average volume of the same time slot
+**Usual volume line and RVOL panel.** The volume panel's line is the average volume of the same time slot
 over the previous `RVOL_LOOKBACK_SESSIONS` (20) sessions: the baseline of the table's *RVOL 5m*. A bar
-above the line has RVOL above 1×; bars at or above `CANDLE_RVOL_THRESHOLD` (2×) are drawn solid, and
+above the line has RVOL above 1×. The RVOL panel below it draws that ratio per candle, with dashed lines
+at 1× (a normal amount for that time of day) and at `CANDLE_RVOL_THRESHOLD` (2×); very tall spikes are
+cut at the top (marked with a dark cap). Bars at or above the threshold are drawn solid in both panels, and
 the crosshair readout gives the exact value ("RVOL 2.3× (usual 12,345)", "so far" on the forming
 candle). On the 5-min chart it equals the table's 5m RVOL. The 1- and 15-min charts use their own
 slots, so the busy first minute is compared with past first minutes, not with a fifth of the first
@@ -511,7 +513,12 @@ whether or not it is in the table. It doesn't move between closes, because it do
 live ticks; the price in the panel's header refreshes about every 10 seconds. Each reload is one Dhan
 candle request (a reload within 15 s of another reuses it). The first time a stock's 1-min chart is
 opened, about five weeks of its 1-min candles are fetched once (one request) and kept in the database
-for the usual-volume line.
+for the usual-volume line. The line under the candle-size buttons gives the time of the next reload.
+
+**EMA lines.** EMA 9 / 20 / 50 / 200 are on the chart's own candles (so EMA 200 on 15m covers 200 × 15
+minutes), computed over the loaded history, and drawn once there are that many candles. The price scale
+always fits the candles; if an EMA (usually EMA 200) is far away it runs off the panel and the panel title
+says so, e.g. *EMA 200 below the scale (1,234.50)*. The crosshair readout always gives its value.
 
 ### Settings page
 
@@ -694,8 +701,7 @@ Only stocks that pass the hard filters are watched, one signal of a kind per sto
 price clear the level by the breakout buffer, how fast, and the best and worst move in that time.
 
 The **Breakout watch** tab lists the day's signals with what followed, and the **hit rate** today, over the
-last 7 days and since the start (pick a date to see an older day). The stock detail panel shows a stock's
-signals too. For DWARKESH on 27 Nov it would have said at 09:33 *coiling 0.89% below PDH 46.30: tested 2 times
+last 7 days and since the start (pick a date to see an older day). For DWARKESH on 27 Nov it would have said at 09:33 *coiling 0.89% below PDH 46.30: tested 2 times
 (09:24, 09:28)*, four minutes before the 09:37 breakout.
 
 Read the hit rate after 2–3 weeks, not 2–3 days, and compare it with chance: on the simulated demo (a random
@@ -1059,7 +1065,7 @@ screener/logs.py        console + JSON-lines logging, correlation ids, secret re
 screener/token_manager.py  access-token auto-renewal: schedule, RenewToken call, .env rewrite, hot swap
 screener/backtest.py    causal features, candle-close replay, trade simulation, costs, metrics, reports
 static/index.html       dashboard page; static/css/app.css; static/js/app.js (state, tables, alerts, detail)
-static/js/chart.js      SVG candle / MACD / RSI / ADX chart for the detail panel
+static/js/chart.js      SVG candle / volume / RVOL / MACD / RSI / ADX chart for the stock panel
 static/settings.html    settings page (static/js/settings.js)
 static/backtests.html   saved backtest runs (static/js/backtests.js)
 tests/                  pytest suite

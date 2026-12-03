@@ -63,6 +63,11 @@ def chart_refresh_in(now: datetime, interval: int, settle: float = 0.0, speed: f
     cut at its close. `speed` = simulated seconds per real second (the demo clock)."""
     if not speed or speed <= 0:
         return None
+    nxt = _next_candle_close(now, interval)
+    return None if nxt is None else round(max(1.0, ((nxt - now).total_seconds() + settle) / speed), 1)
+
+
+def _next_candle_close(now: datetime, interval: int) -> datetime | None:
     times = get_calendar().session_times(now.date())
     if times is None:
         return None
@@ -72,8 +77,15 @@ def chart_refresh_in(now: datetime, interval: int, settle: float = 0.0, speed: f
         return None
     step = timedelta(minutes=interval)
     nxt = midnight + step * (int((max(now, open_) - midnight) / step) + 1)   # first boundary after now (and after the open)
-    nxt = min(nxt, close)
-    return round(max(1.0, ((nxt - now).total_seconds() + settle) / speed), 1)
+    return min(nxt, close)
+
+
+def chart_timing(now: datetime, interval: int, settle: float = 0.0, speed: float = 1.0) -> dict:
+    """`refresh_in` (real seconds, see chart_refresh_in) and `next_update`, the market-clock time of that
+    reload (candle close + settle, HH:MM:SS; None when it won't reload today), for the chart panel."""
+    refresh = chart_refresh_in(now, interval, settle, speed)
+    nxt = None if refresh is None else max(now, _next_candle_close(now, interval) + timedelta(seconds=settle))
+    return {"refresh_in": refresh, "next_update": None if nxt is None else nxt.strftime("%H:%M:%S")}
 
 
 def rvol_alert_from(cfg) -> time:
@@ -1572,7 +1584,7 @@ class ScreenerEngine:
         speed = getattr(self.client, "speed", 1.0)
         hit = self._chart_cache.get(key)
         if hit and _time.monotonic() < hit[0]:
-            return dict(hit[1], refresh_in=chart_refresh_in(self.client.now(), interval, cfg.DEEP_SETTLE_SECONDS, speed))
+            return dict(hit[1], **chart_timing(self.client.now(), interval, cfg.DEEP_SETTLE_SECONDS, speed))
         with self._chart_lock:
             now = self.client.now()
             day = self.session_day or expected_session_day(now) or now.date()
@@ -1583,7 +1595,7 @@ class ScreenerEngine:
             df = self.client.intraday_candles(sid, start, now, base)
         if df is None or df.empty:
             return {"symbol": sym, "interval": interval, "candles": [], "series": {}, "levels": {}, "sessions": [],
-                    "refresh_in": chart_refresh_in(now, interval, cfg.DEEP_SETTLE_SECONDS, speed)}
+                    **chart_timing(now, interval, cfg.DEEP_SETTLE_SECONDS, speed)}
         df = df[df.index <= pd.Timestamp(now)]
         if interval == 15:
             df = ind.resample_candles(df, 15)
@@ -1593,7 +1605,9 @@ class ScreenerEngine:
         if len(done):
             m = ind.macd(close, cfg.MACD_FAST, cfg.MACD_SLOW, cfg.MACD_SIGNAL)
             d = ind.dmi(done["high"], done["low"], close, cfg.DMI_PERIOD)
-            series = {"ema9": ind.ema(close, 9), "ema20": ind.ema(close, 20), "macd": m["macd"], "signal": m["signal"],
+            # An EMA is left out until it has `period` candles (as the table's EMAs), e.g. EMA 200 on a new listing.
+            emas = {f"ema{p}": ind.ema(close, p).where(np.arange(len(close)) >= p - 1) for p in (9, 20, 50, 200)}
+            series = {**emas, "macd": m["macd"], "signal": m["signal"],
                       "hist": m["hist"], "rsi": ind.rsi(close, cfg.RSI_PERIOD), "adx": d["adx"],
                       "plus_di": d["plus_di"], "minus_di": d["minus_di"]}
             if len(close) < cfg.MACD_SLOW + cfg.MACD_SIGNAL:
@@ -1620,10 +1634,11 @@ class ScreenerEngine:
         data = _clean({"symbol": sym, "interval": interval, "candles": rows, "series": out_series, "levels": levels,
                        "sessions": [str(d) for d in days], "generated": now.strftime("%H:%M:%S"), "rvol": rvol_meta,
                        "vwap_note": "chart VWAP from candles; the table uses the exchange VWAP in live-feed mode"})
-        refresh = chart_refresh_in(now, interval, cfg.DEEP_SETTLE_SECONDS, speed)
+        timing = chart_timing(now, interval, cfg.DEEP_SETTLE_SECONDS, speed)
+        refresh = timing["refresh_in"]
         # Kept 15 s, but never past the next candle close, so the reload after a close gets the new candle.
         self._chart_cache[key] = (_time.monotonic() + (15.0 if refresh is None else min(15.0, refresh)), data)
-        return dict(data, refresh_in=refresh)
+        return dict(data, **timing)
 
     def stock_detail(self, symbol: str) -> dict | None:
         """Everything the detail panel shows besides the chart: quote, why / why not, RVOL baselines,
