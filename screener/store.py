@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pandas as pd
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 DAILY = "D"
 
 SCHEMA = """
@@ -223,6 +223,25 @@ CREATE TABLE IF NOT EXISTS watch_signals (      -- v9: Breakout watch signals an
     resolved_at      TEXT
 );
 CREATE INDEX IF NOT EXISTS watch_by_day ON watch_signals (session_day);
+
+CREATE TABLE IF NOT EXISTS announcements (      -- v10: NSE corporate announcements (screener/announcements.py)
+    id           INTEGER PRIMARY KEY,
+    link         TEXT NOT NULL UNIQUE,         -- the filing's attachment on nsearchives.nseindia.com
+    symbol       TEXT NOT NULL,
+    company      TEXT,
+    subject      TEXT,                         -- NSE's category, e.g. 'Bagging/Receiving of orders/contracts'
+    body         TEXT,                         -- the company's description
+    published_at TEXT NOT NULL,                -- IST
+    fetched_at   TEXT,
+    session_day  TEXT NOT NULL,                -- the session it is for (filings after a session opens: the next one)
+    xbrl         INTEGER NOT NULL DEFAULT 0,   -- 1 = NSE's XBRL copy of a filing
+    sentiment    TEXT,                         -- bullish | bearish | watch | ignore | other, by the current rules
+    score        INTEGER,
+    rules        TEXT,                         -- JSON list of the rule ids it matched
+    new_event    INTEGER NOT NULL DEFAULT 0,   -- 1 = news when it arrived (not a copy of a filing already there)
+    seen_at      TEXT                          -- read in the Announcements window
+);
+CREATE INDEX IF NOT EXISTS announcements_by_day ON announcements (session_day, symbol);
 
 CREATE TABLE IF NOT EXISTS backtest_trades (
     run_id TEXT NOT NULL, variant TEXT NOT NULL, strategy TEXT NOT NULL, symbol TEXT NOT NULL, sector TEXT,
@@ -647,6 +666,48 @@ class MarketStore:
         with self._lock:
             row = self.conn.execute("SELECT MAX(fetched_at) FROM news").fetchone()
         return row[0] if row else None
+
+    # ------------------------------------------------------- announcements
+    def save_announcements(self, items: list[dict]) -> int:
+        rows = [(i["id"], i["link"], i["symbol"], i.get("company"), i.get("subject"), i.get("text"), i["published"],
+                 i.get("fetched_at"), i["session_day"], int(bool(i.get("xbrl"))), i.get("sentiment"), i.get("score"),
+                 json.dumps(i.get("rules") or []), int(bool(i.get("new_event"))), i.get("seen_at")) for i in items]
+        with self._lock, self.conn:
+            cur = self.conn.executemany(
+                "INSERT OR IGNORE INTO announcements (id, link, symbol, company, subject, body, published_at, fetched_at, "
+                "session_day, xbrl, sentiment, score, rules, new_event, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                rows)
+        return cur.rowcount
+
+    def load_announcements(self, since_day: str) -> list[dict]:
+        with self._lock:
+            rows = self.conn.execute("SELECT * FROM announcements WHERE session_day >= ? ORDER BY id", (since_day,)).fetchall()
+        return [{"id": r["id"], "link": r["link"], "symbol": r["symbol"], "company": r["company"] or "", "subject": r["subject"] or "",
+                 "text": r["body"] or "", "published": r["published_at"], "fetched_at": r["fetched_at"],
+                 "session_day": r["session_day"], "xbrl": bool(r["xbrl"]), "sentiment": r["sentiment"], "score": r["score"] or 0,
+                 "rules": json.loads(r["rules"] or "[]"), "new_event": bool(r["new_event"]), "seen_at": r["seen_at"]}
+                for r in rows]
+
+    def update_announcement_labels(self, items: list[dict]) -> int:
+        with self._lock, self.conn:
+            cur = self.conn.executemany("UPDATE announcements SET sentiment = ?, score = ?, rules = ? WHERE id = ?",
+                                        [(i["sentiment"], i["score"], json.dumps(i["rules"]), i["id"]) for i in items])
+        return cur.rowcount
+
+    def mark_announcements_seen(self, ids: list[int], at: str) -> int:
+        with self._lock, self.conn:
+            cur = self.conn.executemany("UPDATE announcements SET seen_at = ? WHERE id = ? AND seen_at IS NULL",
+                                        [(at, i) for i in ids])
+        return cur.rowcount
+
+    def prune_announcements(self, before_day: str) -> int:
+        with self._lock, self.conn:
+            return self.conn.execute("DELETE FROM announcements WHERE session_day < ?", (before_day,)).rowcount
+
+    def max_announcement_id(self) -> int:
+        with self._lock:
+            row = self.conn.execute("SELECT MAX(id) FROM announcements").fetchone()
+        return int(row[0] or 0)
 
     # --------------------------------------------------------- breakout watch
     WATCH_DETAIL = ("test_times", "recent_range", "base_range", "levels", "sector", "text", "time")

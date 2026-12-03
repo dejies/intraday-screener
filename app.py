@@ -140,7 +140,7 @@ SECURITY_HEADERS = {
 
 
 def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] = None,
-               settings_defaults: Optional[dict] = None, tokens=None, news=None):
+               settings_defaults: Optional[dict] = None, tokens=None, news=None, announce=None):
     """FastAPI app: static dashboard, JSON API, and /ws for incremental pushes.
 
     Local-only safety: requests must name a local Host (stops DNS-rebinding pages), POST bodies must
@@ -242,6 +242,42 @@ def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] =
         if news is None:
             return JSONResponse({"error": "news is switched off"}, status_code=409)
         return await run_in_threadpool(news.fetch_all, "manual")
+
+    @app.get("/api/announcements")
+    def announcements_view(day: Optional[str] = None):
+        """NSE corporate announcements for a session (?day=YYYY-MM-DD, default the one that matters now): one card
+        per stock, labelled by announcement_rules.json; the schedule and the last check."""
+        if day and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+            return JSONResponse({"error": "day must be YYYY-MM-DD"}, status_code=400)
+        if announce is None:
+            return {"available": False, "reason": "announcement alerts are switched off (Settings → Announcements)"}
+        return announce.view(day)
+
+    @app.post("/api/announcements/refresh")
+    async def announcements_refresh(request: Request):
+        if await json_body(request) is None:
+            return JSONResponse({"error": "send JSON (Content-Type: application/json)"}, status_code=415)
+        if announce is None:
+            return JSONResponse({"error": "announcement alerts are switched off"}, status_code=409)
+        return await run_in_threadpool(announce.fetch_all, "manual")
+
+    @app.post("/api/announcements/seen")
+    async def announcements_seen(request: Request):
+        """{"ids": [..]} or {"day": "YYYY-MM-DD"} (every filing of that session): marks them read."""
+        body = await json_body(request)
+        if body is None:
+            return JSONResponse({"error": "send JSON (Content-Type: application/json)"}, status_code=415)
+        if announce is None:
+            return JSONResponse({"error": "announcement alerts are switched off"}, status_code=409)
+        ids, day = (body.get("ids"), body.get("day")) if isinstance(body, dict) else (None, None)
+        if ids is not None and (not isinstance(ids, list) or len(ids) > 5000
+                                or not all(isinstance(i, int) and not isinstance(i, bool) for i in ids)):
+            return JSONResponse({"error": "ids must be a list of numbers"}, status_code=400)
+        if day is not None and not (isinstance(day, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", day)):
+            return JSONResponse({"error": "day must be YYYY-MM-DD"}, status_code=400)
+        if ids is None and day is None:
+            return JSONResponse({"error": "send ids or day"}, status_code=400)
+        return {"marked": announce.mark_seen(ids=ids, day=day)}
 
     @app.get("/api/watch")
     def watch_view(day: Optional[str] = None, limit: int = 500):
@@ -511,11 +547,19 @@ def main() -> None:
         from screener.news import NewsManager
         news = NewsManager(cfg, store=store)
         engine.news_status = news.brief
+    announce = None
+    if getattr(cfg, "ANNOUNCE_ENABLED", False):    # Announcements window (screener/announcements.py): NSE's public RSS
+        from screener.announcements import AnnouncementManager, Listing
+        announce = AnnouncementManager(cfg, store=store, listing=Listing.from_csv(config.WATCHLIST_FILE),
+                                       price_fn=engine.price_info, rules_path=cfg.ANNOUNCE_RULES_FILE)
+        engine.announce_status = announce.brief
     threading.Thread(target=engine.run_forever, args=(stop,), daemon=True, name="screener").start()
     if tokens is not None:
         tokens.start(stop)
     if news is not None:
         news.start(stop)
+    if announce is not None:
+        announce.start(stop)
     url = f"http://{cfg.HOST}:{args.port}"
     log.info("Dashboard on %s  (source: %s, universe: %s, %d symbols, history: %s)", url, client.label,
              args.universe, len(engine.symbols), store.label if store else "off")
@@ -523,7 +567,7 @@ def main() -> None:
         threading.Timer(1.5, lambda: webbrowser.open(url)).start()
     try:
         import uvicorn
-        app = create_app(engine, cfg, settings_path, defaults, tokens=tokens, news=news)
+        app = create_app(engine, cfg, settings_path, defaults, tokens=tokens, news=news, announce=announce)
         uvicorn.run(app, host=cfg.HOST, port=args.port, log_level="warning", ws_max_size=1 << 20,
                     log_config=None)                 # use our logging: JSON file, redaction
     finally:

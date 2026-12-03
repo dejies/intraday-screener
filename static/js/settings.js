@@ -21,6 +21,7 @@
     }
     if (f.type === "choice") return `<select data-key="${k}">${f.options.map((o) => `<option value="${esc(o)}" ${String(o) === String(v) ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
     if (f.type === "times") return `<input type="text" data-key="${k}" value="${esc((v || []).join(", "))}" placeholder="08:00, 15:40" spellcheck="false">`;
+    if (f.type === "windows") return `<input type="text" data-key="${k}" value="${esc((v || []).join(", "))}" placeholder="05:00-09:15, 15:30-23:00" spellcheck="false">`;
     if (f.type === "multi") return `<span class="multi" data-key="${k}">${f.options.map((o) => `<label><input type="checkbox" data-multi="${k}" value="${esc(o)}" ${(v || []).includes(o) ? "checked" : ""}> ${esc(o)}</label>`).join("")}</span>`;
     return esc(show(v));
   }
@@ -66,7 +67,7 @@
     if (f.type === "multi") return [...document.querySelectorAll(`input[data-multi="${CSS.escape(key)}"]`)].filter((x) => x.checked).map((x) => x.value);
     if (f.type === "int" || f.type === "float") return el.value === "" ? null : Number(el.value);
     if (f.type === "choice") return f.options.find((o) => String(o) === el.value);
-    if (f.type === "times") return el.value.split(/[,;]/).map((x) => x.trim()).filter(Boolean);
+    if (f.type === "times" || f.type === "windows") return el.value.split(/[,;]/).map((x) => x.trim()).filter(Boolean);
     return el.value;
   }
   $("groups").addEventListener("change", (e) => {
