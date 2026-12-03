@@ -258,6 +258,19 @@ class DhanLiveFeed:
         self._thread = threading.Thread(target=self._run, daemon=True, name="dhan-feed")
         self._thread.start()
 
+    def set_instruments(self, instruments: list[tuple[str, str, str]]) -> None:
+        """Change what the feed follows while it runs (the daily stock-list update): the new list is
+        subscribed on a fresh connection, and quotes of instruments no longer followed are dropped."""
+        if len(instruments) > self.max_instruments:
+            raise ValueError(f"{len(instruments)} instruments exceed Dhan's {self.max_instruments} per connection")
+        keep = {(seg, str(sid)) for seg, sid, _mode in instruments}
+        with self._ctl:
+            self.instruments = list(instruments)
+            with self._lock:
+                self._state = {k: v for k, v in self._state.items() if k in keep}
+            if self._thread is not None and not self._stop.is_set():
+                self.force_reconnect("stock list updated: subscribing the new list")
+
     def stop(self) -> None:
         self._stop.set()
         ws = self._ws
@@ -433,6 +446,11 @@ class DemoFeed:
                 bars["low"].to_numpy(float), bars["close"].to_numpy(float), bars["volume"].to_numpy(float))
         self.connected = True
         self.connected_since = self.client.now().replace(second=0, microsecond=0)
+
+    def set_instruments(self, instruments) -> None:
+        keep = {(seg, str(sid)) for seg, sid, _mode in instruments}
+        self._arr = {k: v for k, v in self._arr.items() if k in keep}
+        self.start(instruments)
 
     def stop(self) -> None:
         self.connected = False

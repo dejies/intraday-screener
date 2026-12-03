@@ -99,6 +99,17 @@ ANNOUNCE_MIN_WEIGHT = 2         # alert when the rules' score is at least this (
 ANNOUNCE_PRICE_BAND = True      # alert only for stocks inside MIN_PRICE / MAX_PRICE (when a band is set)
 ANNOUNCE_KEEP_DAYS = 30
 
+# --- Daily stock-list update (screener/stocklist.py) ---------------------------
+# Every morning: download NSE's stock lists + Dhan's instrument list, rebuild watchlist.csv (new listings in,
+# delisted stocks out, series and name changes) and switch the running screener to it, without a restart.
+# Also reloads watchlist.csv when it changes on disk (e.g. after `python universe.py build`).
+STOCKLIST_UPDATE_ENABLED = True
+STOCKLIST_UPDATE_TIMES = ("08:00",)   # IST, every day; a time missed while the app was off or asleep runs at start / wake
+STOCKLIST_INFO_PER_RUN = 100          # Dhan Company Info (sector) requests per update: new stocks first, then the oldest
+STOCKLIST_INFO_MAX_AGE_DAYS = 30      # a saved Company Info answer is refreshed after this many days (within the limit)
+STOCKLIST_MAX_REMOVED_PCT = 2.0       # refuse an update that would drop more than this % of the list (bad download)
+STOCKLIST_KEEP_BACKUPS = 14           # previous watchlist.csv copies kept in data/sources/backups
+
 # --- Polling ------------------------------------------------------------------
 LTP_POLL_SECONDS = 5            # live prices: Dhan quote API allows 1 req/sec, 1000 instruments/req
 CANDLE_POLL_SECONDS = 60        # indicator refresh: one intraday-candle request per stock
@@ -363,6 +374,7 @@ ALERT_RULES = {
     "data_error": {"enabled": True, "severity": "MEDIUM", "cooldown_min": 10},   # repeats within 10 min are counted
     "auth": {"enabled": True, "severity": "CRITICAL"},
     "token": {"enabled": True},          # access-token renewal: renewed -> LOW; failed / expired -> CRITICAL
+    "stocklist": {"enabled": True},      # daily stock-list update: changes applied -> LOW; failed / refused -> MEDIUM
     "refresh": {"enabled": True, "after_seconds": 120},   # 5-min indicator refresh stuck -> CRITICAL; moving -> LOW
     "sleep": {"enabled": True, "severity": "HIGH"},       # the computer slept / froze during market hours
 }

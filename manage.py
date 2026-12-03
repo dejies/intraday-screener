@@ -106,6 +106,14 @@ def check_files(r: Report) -> None:
                                                                                if what == "watchlist.csv" else ""))
             continue
         n = sum(1 for _ in open(p, encoding="utf-8")) - (1 if p.suffix == ".csv" else 0)
+        if what == "watchlist.csv":
+            from datetime import datetime
+            age = (datetime.now().timestamp() - p.stat().st_mtime) / 86400
+            on = getattr(config, "STOCKLIST_UPDATE_ENABLED", False)
+            note = f"{n:,} rows, written {age:.0f} day(s) ago" + ("; the app updates it daily" if on else "")
+            r.add(WARN if age > 3 and not on else OK, what,
+                  note + ("" if age <= 3 or on else " (refresh it: python universe.py update)"))
+            continue
         r.add(OK, what, f"{n:,} rows")
     try:
         from screener.relative_strength import load_sector_map

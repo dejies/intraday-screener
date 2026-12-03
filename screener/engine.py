@@ -856,6 +856,55 @@ class ScreenerEngine:
         if not self.ids:
             raise RuntimeError("No watchlist symbols could be resolved to Dhan security IDs.")
 
+    # ------------------------------------------------------- stock-list reload
+    # Per-stock state forgotten when a stock leaves the list or gets a new security ID.
+    PER_SYMBOL_STATE = ("daily", "intraday", "spikes", "prices", "closes1", "closes5", "bars1", "_vwap_state",
+                        "_snap_saved", "_eval_saved")
+
+    def _resolve_for_reload(self, symbols: list[str]) -> tuple[list[str], dict[str, str]]:
+        ids = self.client.resolve_security_ids(symbols, series=self.cfg.NSE_STOCK_SERIES)
+        ids.update({s: v for s, v in self.overrides.items() if s in symbols})
+        return symbols, ids
+
+    def reload_universe(self, symbols: list[str], meta: dict[str, dict] | None = None) -> dict:
+        """Switch to a new stock list while running (the daily stock-list update, screener/stocklist.py).
+        Stocks that left, or whose Dhan security ID changed (a series change), lose their state; new ones
+        are added and get their history like at startup. Returns what changed."""
+        seen, clean = set(), []
+        for s in symbols:
+            u = str(s).strip().upper()
+            if u and u not in seen:
+                seen.add(u)
+                clean.append(u)
+        clean, ids = self._resolve_for_reload(clean)
+        new = {s: ids[s] for s in clean if s in ids}
+        if not new:
+            raise RuntimeError("none of the new list's stocks has a Dhan security ID: keeping the current list")
+        missing = [s for s in clean if s not in ids]
+        with self.lock:
+            old = dict(self.ids)
+            gone = [s for s in old if new.get(s) != old[s]]            # left, or a new security ID
+            added = [s for s in new if old.get(s) != new[s]]
+            for name in self.PER_SYMBOL_STATE:
+                d = getattr(self, name, None)
+                if isinstance(d, dict):
+                    for s in gone:
+                        d.pop(s, None)
+            self.symbols = clean
+            if meta:
+                self.meta = meta
+            self.ids = new
+            self.series.update(getattr(self.client, "series", {}) or {})
+            self._chart_cache.clear()
+            self._after_reload(added, gone)
+        return {"stocks": len(new), "added": len(set(added) - set(old)), "removed": len(set(gone) - set(new)),
+                "new_ids": len(set(added) & set(old)), "without_id": len(missing)}
+
+    def _after_reload(self, added: list[str], gone: list[str]) -> None:
+        """Called with self.lock held. Watchlist (REST) mode: daily stats are reloaded on the next refresh."""
+        if added:
+            self._daily_for = None
+
     def _load_daily(self, session_day: date) -> None:
         start = session_day - timedelta(days=self.cfg.DAILY_HISTORY_DAYS)
         stats: dict[str, DailyStats] = {}
