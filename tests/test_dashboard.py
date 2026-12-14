@@ -181,6 +181,10 @@ def test_pages_health_and_local_host_only(stack):
     h = cl.get("/health")
     assert h.status_code == 200 and h.json()["status"] == "ok" and h.headers["cache-control"] == "no-store"
     assert cl.get("/api/state", headers={"host": "evil.example"}).status_code == 400   # DNS-rebinding guard
+    js = cl.get("/static/js/chart.js")
+    assert js.headers["cache-control"] == "no-cache"                                   # re-checked on every load
+    again = cl.get("/static/js/chart.js", headers={"if-none-match": js.headers["etag"]})
+    assert again.status_code == 304 and again.headers["cache-control"] == "no-cache"   # ...and cheap when unchanged
     cfg.DHAN_ACCESS_TOKEN = "SECRET-TOKEN-456"
     for url in ("/api/state", "/api/settings", "/health", f"/api/stock/{syms[0]}"):
         assert "SECRET-TOKEN-456" not in cl.get(url).text, url                         # never sent to the browser
