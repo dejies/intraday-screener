@@ -204,6 +204,10 @@ tr.selected td:first-child { box-shadow: inset 3px 0 var(--accent); }
 .chart-legend i { display: inline-block; width: 12px; height: 3px; vertical-align: middle; margin-right: 4px; }
 .chart-legend i.lg-usual { background: var(--text); opacity: .8; }
 .readout { font-size: 12px; min-height: 1.4em; font-variant-numeric: tabular-nums; }
+/* The values line sits above the chart and stays at the top of the panel while you scroll down to MACD / RSI / ADX. */
+.drawer-body .readout { position: sticky; top: -12px; z-index: 3; background: var(--panel); padding: 8px 0 6px;   /* -12px: flush with the panel's top edge (drawer-body padding) */
+  border-bottom: 1px solid var(--border); line-height: 1.45; min-height: 2.9em; }
+.chart .xtag rect { fill: var(--text); } .chart .xtag text { fill: var(--panel); font-weight: 600; }
 @media (max-width: 700px) {
   header { padding: 8px 12px; }
   .controls { margin-left: 0; }

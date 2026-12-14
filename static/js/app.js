@@ -928,8 +928,8 @@
       <div class="chart-legend">${sw("#d97706", "VWAP")}${sw("#2563eb", "EMA 9")}${sw("#7c3aed", "EMA 20")}${sw("#0891b2", "EMA 50")}${sw("#db2777", "EMA 200")}
         <span title="Average volume of the same time slot over the previous ${CFG.day_rvol_sessions ?? 20} sessions, the baseline of the table's 5m RVOL. Volume ÷ this line = that candle's RVOL."><i class="lg-usual"></i>usual volume at this time</span>
         <span>solid bar = RVOL ≥ ${CFG.candle_rvol_threshold ?? 2}×</span><span>faded = candle still forming</span></div>
-      <div id="chartBox"><p class="muted">Loading chart…</p></div>
-      <div class="readout" id="readout"></div>`;
+      <div class="readout" id="readout"></div>
+      <div id="chartBox"><p class="muted">Loading chart…</p></div>`;
   }
   function scheduleChart(seconds) {
     clearTimeout(DETAIL.timer); DETAIL.timer = null;
