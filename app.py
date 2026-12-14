@@ -177,6 +177,10 @@ def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] =
         resp.headers["X-Request-ID"] = rid
         if request.url.path.startswith("/api/") or request.url.path in ("/", "/settings", "/health", "/backtests"):
             resp.headers["Cache-Control"] = "no-store"
+        elif request.url.path.startswith("/static/"):
+            # Ask the server each time (a 304 when unchanged), so a browser never keeps an old script after an
+            # update; without this it guesses a lifetime and can run an old chart.js with a new app.js.
+            resp.headers["Cache-Control"] = "no-cache"
         resp.headers.update(SECURITY_HEADERS)
         return resp
 
