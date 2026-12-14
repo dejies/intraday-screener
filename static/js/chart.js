@@ -1,6 +1,6 @@
 // Stock detail chart: SVG candles with VWAP and EMA 9 / 20 / 50 / 200, volume with the "usual volume" line
 // (same-slot RVOL baseline), an RVOL panel (volume ÷ usual), MACD, RSI and ADX / +DI / −DI panels, with a
-// crosshair readout. Every value comes from /api/chart (computed on the server on completed candles); this
+// crosshair readout and time rows under the candles and at the bottom. Every value comes from /api/chart (computed on the server on completed candles); this
 // file only draws. No third-party chart library is needed.
 (() => {
   const NS = "http://www.w3.org/2000/svg";
@@ -58,11 +58,12 @@
     const W = Math.max(320, Math.floor(el.clientWidth || 800));
     const pad = { l: 6, r: 62 };
     const panels = [["price", 300], ["vol", 70], ["rvol", 64], ["macd", 80], ["rsi", 70], ["adx", 70]];
-    const GAP = 10, AXIS = 18;
+    const GAP = 10, AXIS = 18, TAXIS = 16;            // TAXIS: the time row right under the candles
     let top = 6;
     const box = {};
-    panels.forEach(([k, h]) => { box[k] = { t: top, h }; top += h + GAP; });
+    panels.forEach(([k, h]) => { box[k] = { t: top, h }; top += h + GAP + (k === "price" ? TAXIS : 0); });
     const H = top + AXIS;
+    const timeRows = [box.price.t + box.price.h + 13, H - 5];   // under the candles, and at the bottom
     const n = c.length, plotW = W - pad.l - pad.r, step = plotW / n;
     const bw = Math.max(1, Math.min(9, step * 0.68));
     const x = (i) => pad.l + step * (i + 0.5);
@@ -109,10 +110,10 @@
       if (prevDay !== null && day !== prevDay) {
         sessionStarts.add(i);
         parts.push(`<line class="sess" x1="${(x(i) - step / 2).toFixed(1)}" x2="${(x(i) - step / 2).toFixed(1)}" y1="2" y2="${H - AXIS}"/>`,
-          `<text x="${(x(i) - step / 2 + 3).toFixed(1)}" y="${H - 5}">${day.slice(8, 10)}/${day.slice(5, 7)}</text>`);
+          ...timeRows.map((y) => `<text x="${(x(i) - step / 2 + 3).toFixed(1)}" y="${y}">${day.slice(8, 10)}/${day.slice(5, 7)}</text>`));
         lastLabel = i;
       } else if (i - lastLabel >= Math.max(8, Math.round(60 / step)) && (hm.endsWith("00") || hm.endsWith("30"))) {
-        parts.push(`<text x="${(x(i) - 12).toFixed(1)}" y="${H - 5}">${hm}</text>`);
+        parts.push(...timeRows.map((y) => `<text x="${(x(i) - 12).toFixed(1)}" y="${y}">${hm}</text>`));
         lastLabel = i;
       }
       prevDay = day;
@@ -185,20 +186,37 @@
      ["macd", narrow ? "MACD" : "MACD (hist, MACD line, signal)"], ["rsi", "RSI (30 · 50 · 70)"], ["adx", "ADX · +DI · −DI"]]
       .forEach(([k, t]) => parts.push(`<text class="ptitle" x="${pad.l + 4}" y="${box[k].t + 11}">${esc(t)}</text>`));
     parts.push(`<line class="xhair" id="xh" x1="0" x2="0" y1="2" y2="${H - AXIS}" visibility="hidden"/>`,
-      `<rect x="${pad.l}" y="0" width="${plotW}" height="${H - AXIS}" fill="transparent" id="ov"/>`);
+      ...timeRows.map((y) => `<g class="xtag" visibility="hidden" data-y="${y}"><rect height="14" rx="3" y="${y - 11}"/><text y="${y}" text-anchor="middle"></text></g>`),
+      `<rect x="${pad.l}" y="0" width="${plotW}" height="${H}" fill="transparent" id="ov"/>`);
     el.innerHTML = `<svg class="chart" xmlns="${NS}" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img"
       aria-label="${esc(data.symbol)} ${data.interval}-minute chart">${parts.join("")}</svg>`;
     const svg = el.firstElementChild, xh = svg.querySelector("#xh"), ov = svg.querySelector("#ov");
+    const tags = [...svg.querySelectorAll(".xtag")];
+    const manyDays = c.length > 1 && c[0][0].slice(0, 10) !== c[n - 1][0].slice(0, 10);
+    // The hovered candle's time, in a tag on both time rows (with the date when more than one session is shown).
+    const tagAt = (i) => {
+      const txt = manyDays ? `${c[i][0].slice(8, 10)}/${c[i][0].slice(5, 7)} ${c[i][0].slice(11, 16)}` : c[i][0].slice(11, 16);
+      const w = txt.length * 6 + 10, cx = Math.max(pad.l + w / 2, Math.min(W - pad.r - w / 2, x(i)));
+      tags.forEach((g) => {
+        const r = g.firstElementChild, t = g.lastElementChild;
+        r.setAttribute("x", (cx - w / 2).toFixed(1)); r.setAttribute("width", w);
+        t.setAttribute("x", cx.toFixed(1)); t.textContent = txt;
+        g.setAttribute("visibility", "visible");
+      });
+    };
     const show = (i) => {
       if (!readoutEl) return;
-      if (i === null) { readoutEl.textContent = ""; xh.setAttribute("visibility", "hidden"); return; }
+      if (i === null) { readoutEl.textContent = ""; xh.setAttribute("visibility", "hidden"); tags.forEach((g) => g.setAttribute("visibility", "hidden")); return; }
       const r = c[i], v = (k, d) => fmt(s[k] ? s[k][i] : null, d);
       const ratio = rvols[i];
       const rvTxt = ratio === null ? " · RVOL —" : ` · RVOL ${fmt(ratio, 2)}×${r[6] ? " so far" : ""} (usual ${fmt(usual[i], 0)})`;
       xh.setAttribute("x1", x(i)); xh.setAttribute("x2", x(i)); xh.setAttribute("visibility", "visible");
-      readoutEl.innerHTML = `<strong>${esc(r[0].slice(5))}</strong>${r[6] ? " (forming)" : ""} · O ${fmt(r[1])} H ${fmt(r[2])} L ${fmt(r[3])} C ${fmt(r[4])} · Vol ${fmt(r[5], 0)}${rvTxt}`
-        + ` · VWAP ${v("vwap")} · EMA 9 ${v("ema9")} · 20 ${v("ema20")} · 50 ${v("ema50")} · 200 ${v("ema200")}`
-        + ` · MACD ${v("macd", 3)} / ${v("signal", 3)} (hist ${v("hist", 3)}) · RSI ${v("rsi", 1)} · ADX ${v("adx", 1)} (+DI ${v("plus_di", 1)} −DI ${v("minus_di", 1)})`;
+      tagAt(i);
+      // Two fixed lines (price and volume; indicators), so the height doesn't jump as the mouse moves.
+      readoutEl.innerHTML = `<div><strong>${esc(r[0].slice(5))}</strong>${r[6] ? " (forming)" : ""} · O ${fmt(r[1])} H ${fmt(r[2])} L ${fmt(r[3])} C ${fmt(r[4])}`
+        + ` · Vol ${fmt(r[5], 0)}${rvTxt} · VWAP ${v("vwap")}</div>`
+        + `<div>EMA 9 ${v("ema9")} · 20 ${v("ema20")} · 50 ${v("ema50")} · 200 ${v("ema200")}`
+        + ` · MACD ${v("macd", 3)} / ${v("signal", 3)} (hist ${v("hist", 3)}) · RSI ${v("rsi", 1)} · ADX ${v("adx", 1)} (+DI ${v("plus_di", 1)} −DI ${v("minus_di", 1)})</div>`;
     };
     const at = (evt) => {
       const rect = svg.getBoundingClientRect();
