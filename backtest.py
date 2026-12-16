@@ -127,8 +127,9 @@ def main() -> None:
             from screener.cache import CachedClient
             from screener.dhan_client import DhanClient
             try:
+                from screener import dhan_budget
                 inner = DhanClient(cfg.DHAN_CLIENT_ID, cfg.DHAN_ACCESS_TOKEN, data_per_second=cfg.DATA_API_MAX_PER_SECOND,
-                                   cache_dir=cfg.DATA_DIR)
+                                   cache_dir=cfg.DATA_DIR, budget=dhan_budget.shared(cfg), background=True)
             except ValueError as exc:
                 sys.exit(f"{exc}\n--fetch needs Dhan credentials in .env.")
             client = CachedClient(inner, store)

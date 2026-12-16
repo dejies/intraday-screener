@@ -21,6 +21,13 @@
   .savebar h1 { font-size: 17px; margin: 0 8px 0 0; }
   #result { font-size: 13px; }
   .tag.restart { background: var(--warn-bg); color: var(--warn); }
+  #backfillPanel { scroll-margin-top: 64px; }
+  .usage { border-collapse: collapse; font-size: 13px; margin: 4px 0 8px; }
+  .usage th, .usage td { padding: 3px 12px 3px 0; text-align: right; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  .usage th:first-child, .usage td:first-child { text-align: left; }
+  .meter { display: inline-block; width: 90px; height: 7px; border-radius: 4px; background: var(--chip); vertical-align: middle; overflow: hidden; }
+  .meter > span { display: block; height: 100%; background: var(--accent); }
+  .meter.warn > span { background: var(--warn); }
 </style>
 </head>
 <body>
@@ -36,6 +43,7 @@
   <section class="panel" id="notes"></section>
   <section class="panel" id="tokenPanel" hidden></section>
   <section class="panel" id="stocklistPanel" hidden></section>
+  <section class="panel" id="backfillPanel" hidden></section>
   <div id="groups"></div>
 </main>
 <p class="disclaimer">For learning only. Not investment advice. Every threshold is a starting point to test, not a proven rule.</p>
