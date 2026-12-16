@@ -87,6 +87,8 @@ details > summary { cursor: pointer; font-weight: 600; }
 .tag.bias-bullish { background: var(--bull-bg); color: var(--bull); }
 .tag.bias-bearish { background: var(--bear-bg); color: var(--bear); }
 .badge.warn { background: var(--warn-bg); color: var(--warn); }
+a.badge { color: inherit; text-decoration: none; }
+a.badge:hover { text-decoration: underline; }
 .badge.err { background: var(--bear-bg); color: var(--bear); }
 .state { font-size: 11px; margin-left: 3px; }
 .rsi-ob { color: var(--warn); font-weight: 600; } .rsi-os { color: var(--warn); font-weight: 600; }

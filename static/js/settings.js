@@ -20,6 +20,7 @@
       return `<input type="number" data-key="${k}" value="${esc(v)}" step="${step}"${f.min !== undefined ? ` min="${f.min}"` : ""}${f.max !== undefined ? ` max="${f.max}"` : ""}>`;
     }
     if (f.type === "choice") return `<select data-key="${k}">${f.options.map((o) => `<option value="${esc(o)}" ${String(o) === String(v) ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+    if (f.type === "time") return `<input type="text" data-key="${k}" value="${esc(v || "")}" placeholder="21:00" spellcheck="false" style="width:6em">`;
     if (f.type === "times") return `<input type="text" data-key="${k}" value="${esc((v || []).join(", "))}" placeholder="08:00, 15:40" spellcheck="false">`;
     if (f.type === "windows") return `<input type="text" data-key="${k}" value="${esc((v || []).join(", "))}" placeholder="05:00-09:15, 15:30-23:00" spellcheck="false">`;
     if (f.type === "multi") return `<span class="multi" data-key="${k}">${f.options.map((o) => `<label><input type="checkbox" data-multi="${k}" value="${esc(o)}" ${(v || []).includes(o) ? "checked" : ""}> ${esc(o)}</label>`).join("")}</span>`;
@@ -184,6 +185,71 @@
   }
   loadStocklist();
   setInterval(() => { if (!document.hidden && !($("stockNow") || {}).disabled) loadStocklist(); }, 60_000);
+  // Dhan request budget (shared by the app, history.py, universe.py) and the nightly history backfill.
+  let backfillTimer = null;
+  async function loadBackfill() {
+    clearTimeout(backfillTimer);
+    let t;
+    try { t = await (await fetch("/api/backfill", { cache: "no-store" })).json(); } catch { return; }
+    const el = $("backfillPanel");
+    el.hidden = false;
+    const n = (x) => Number(x || 0).toLocaleString("en-IN");
+    const u = t.budget;
+    let usage = "";
+    if (u && u.available) {
+      const row = (w, label) => {
+        const pct = Math.min(100, 100 * u.used[w] / u.caps[w]);
+        const bg = w === "day" ? `${n(u.background_caps.day)}, its own ≤ ${n(u.background_day_max)}` : n(u.background_caps[w]);
+        return `<tr><td>${label}</td><td>${n(u.used[w])}</td><td>${n(u.caps[w])}</td><td>${bg}</td><td>${n(u.limits[w])}</td>
+          <td><span class="meter ${pct >= 80 ? "warn" : ""}"><span style="width:${pct.toFixed(0)}%"></span></span></td></tr>`;
+      };
+      const hold = u.holding && u.holding !== "second"
+        ? `<br><span class="warn">Requests are waiting (${esc(u.holding)}) until about ${esc(u.resume_at)}.</span>` : "";
+      const days = (u.days || []).map((d) => `${esc(d.day.slice(5))}: ${n(d.requests)}${d.background ? ` (${n(d.background)} background)` : ""}${d.refused ? `, <span class="down">${n(d.refused)} refused</span>` : ""}`).join(" · ");
+      usage = `<p><strong>Dhan request limits.</strong> The app, <code>history.py</code> and <code>universe.py</code> count their Dhan data requests together
+        (${esc(u.file)}) and wait for room instead of being refused. After a refusal every request pauses (2 s, doubling up to the maximum).${hold}</p>
+        <table class="usage"><tr><th>Window</th><th>Used</th><th>App cap</th><th>Background cap</th><th>Dhan limit</th><th></th></tr>
+        ${row("second", "This second")}${row("minute", "Last minute")}${row("hour", "Last hour")}${row("day", "Today (IST)")}</table>
+        <p class="muted">Background today: ${n(u.background_today)} of ${n(u.background_day_max)} · refused by Dhan: ${n(u.refused_today)} today, ${n(u.refused_hour)} in the last hour${u.last_refusal ? ` (last ${esc(u.last_refusal)})` : ""}
+        ${u.paused_s > 0 ? ` · <span class="down">paused ${Math.ceil(u.paused_s)} s</span>` : ""}${u.waits ? ` · this app waited ${n(u.waits)} times (${n(Math.round(u.waited_s))} s)` : ""}${days ? `<br>Last days: ${days}` : ""}</p>`;
+    } else if (u) {
+      usage = `<p><strong>Dhan request limits.</strong> <span class="muted">${esc(u.reason || "unavailable")}</span></p>`;
+    }
+    if (!t.available) {
+      el.innerHTML = `${usage}<p><strong>History backfill.</strong> <span class="muted">${esc(t.reason)}</span></p>`;
+      return;
+    }
+    const last = t.last;
+    const p = t.progress;
+    const plan = !t.enabled ? "The nightly backfill is <strong>off</strong> (group below)."
+      : !t.valid ? `<span class="down">Start and stop times are not valid.</span>`
+      : `Every night after a trading day, <strong>${esc(t.start)}–${esc(t.stop)}</strong> IST: the day's candles for every stock the screener follows, plus NIFTY 50 and the sector indices
+         (${esc(t.intervals.join("/"))}-min for ${n(t.intraday_days)} days, daily for ${n(t.daily_days)} days; ${esc(t.workers)} at once).
+         ${t.up_to_date ? `Up to date with the session that closed ${esc(t.last_session_close)}; next start ${esc(t.next)}.` : `Next: ${esc(t.next || "—")}.`}`;
+    const running = p ? `<br><span class="warn">Running</span> since ${esc(p.started.slice(11, 16))}: ${n(p.done)} of ${p.total === null ? "…" : n(p.total)} series${p.current ? ` (latest ${esc(p.current)})` : ""}${p.refused ? `, ${n(p.refused)} refused and queued again` : ""}${t.stop_at ? `; stops at ${esc(t.stop_at)}` : ""}.` : "";
+    const res = last ? `<br>Last: <span class="${last.ok ? "up" : last.stopped ? "warn" : "down"}">${last.ok ? "done" : last.stopped ? "paused" : "incomplete"}</span>
+        at ${esc(last.time)} (${esc(last.reason)}): ${esc(last.message)}${last.failed && last.failed.length ? `<br><span class="muted">Failed: ${last.failed.map(esc).join(", ")}${last.failed_count > last.failed.length ? ", …" : ""}</span>` : ""}` : "";
+    el.innerHTML = `${usage}<p><strong>History backfill.</strong> ${plan}${running}${res}</p>
+      <p><button id="backfillRun" ${t.busy ? "disabled" : ""}>Run now</button> <button id="backfillStop" ${t.busy ? "" : "disabled"}>Stop</button>
+      <span class="muted">Only downloads what <code>data/market.sqlite</code> doesn't have yet, as background work: it uses a smaller share of Dhan's limits than the screener. Same as <code>python history.py backfill</code>.</span>
+      <span id="backfillResult"></span></p>`;
+    const act = async (what) => {
+      $("backfillRun").disabled = $("backfillStop").disabled = true; $("backfillResult").textContent = what === "run" ? " starting…" : " stopping…";
+      try {
+        const r0 = await fetch(`/api/backfill/${what}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+        const r = await r0.json();
+        $("backfillResult").textContent = r.ok ? "" : ` ✗ ${r.error || r0.status}`;
+        $("backfillResult").className = r.ok ? "" : "down";
+      } catch (e) { $("backfillResult").textContent = ` ✗ ${e}`; $("backfillResult").className = "down"; }
+      backfillTimer = setTimeout(loadBackfill, 1500);
+    };
+    $("backfillRun").addEventListener("click", () => act("run"));
+    $("backfillStop").addEventListener("click", () => act("stop"));
+    if (t.busy) backfillTimer = setTimeout(loadBackfill, 5000);                    // follow a running backfill
+    if (location.hash === "#backfillPanel" && !loadBackfill.shown) { loadBackfill.shown = true; el.scrollIntoView(); }
+  }
+  loadBackfill();
+  setInterval(() => { if (!document.hidden) loadBackfill(); }, 30_000);
   window.addEventListener("beforeunload", (e) => { if (Object.keys(pending).length) { e.preventDefault(); e.returnValue = ""; } });
   load();
 })();

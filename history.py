@@ -4,37 +4,53 @@
     python history.py backfill                  # 1 year of 5-min + 5 years of daily candles for the watchlist
     python history.py backfill --days 730 --interval 5 15
     python history.py backfill --universe nse --daily-only   # all ~3,200 NSE stocks, before 09:00 (~14 min first time)
+    python history.py backfill --workers 2 --full-speed       # the app is not running: use its share of the limits
     python history.py status                    # what is stored, per symbol
     python history.py export RELIANCE --interval 5 --from 2026-01-01 --out reliance_5m.csv
     python history.py alerts --days 5           # alerts the dashboard saved (all types)
     python history.py alerts --severity HIGH CRITICAL --unacked
 
-Backfills are incremental and resumable: re-running only downloads what is missing.
+Backfills are incremental and resumable: re-running only downloads what is missing. While the app runs it
+does this by itself every night (BACKFILL_START, 21:00). Requests are counted in the shared Dhan request
+budget (data/dhan_usage.sqlite) with the app, as background work, so a backfill never pushes the account
+over Dhan's limits or takes the room the live screener needs.
 """
 from __future__ import annotations
 
 import argparse
 import sys
-import threading
-import time as _time
-from datetime import date, datetime, time, timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 import pandas as pd
 
 import config
-from screener.cache import DAILY_CHUNK, INTRADAY_CHUNK, CachedClient
+from screener.cache import CachedClient
 from screener.engine import load_overrides, load_watchlist
 from screener.store import DAILY, MarketStore
 
-MAX_INTRADAY_DAYS = 5 * 365          # Dhan serves about 5 years of intraday history
+
+_SAVED_SETTINGS = 0
 
 
-def _dhan():
+def _load_settings() -> None:
+    """The settings saved on the app's /settings page (data/settings.json) over config.py, so a backfill
+    uses the same request rate and Dhan request budget as the app (and its saved worker count)."""
+    global _SAVED_SETTINGS
+    from screener import settings as settings_mod
+    res = settings_mod.load(config, config.DATA_DIR / "settings.json", settings_mod.capture_defaults(config))
+    _SAVED_SETTINGS = len(res["applied"]) + len(res["restart"])
+
+
+def _dhan(background: bool = True):
+    """A Dhan client counting its requests in the shared request budget (data/dhan_usage.sqlite), with the
+    app and any other tool. background=True: a smaller share of Dhan's limits, so the screener keeps room."""
+    from screener import dhan_budget
     from screener.dhan_client import DhanClient
     try:
         return DhanClient(config.DHAN_CLIENT_ID, config.DHAN_ACCESS_TOKEN,
-                          data_per_second=config.DATA_API_MAX_PER_SECOND, cache_dir=config.DATA_DIR)
+                          data_per_second=config.DATA_API_MAX_PER_SECOND, cache_dir=config.DATA_DIR,
+                          budget=dhan_budget.shared(config), background=background)
     except ValueError as exc:
         sys.exit(str(exc))
 
@@ -46,11 +62,14 @@ def _db_size(path: str) -> str:
 
 # ----------------------------------------------------------------- backfill
 def cmd_backfill(args) -> None:
-    from screener.dhan_client import DhanError
+    from screener.backfill import MAX_INTRADAY_DAYS, estimate_requests, index_series, run_backfill, stock_series
 
+    if _SAVED_SETTINGS:
+        print(f"Using {_SAVED_SETTINGS} saved setting(s) from data/settings.json")
+    full_speed = bool(getattr(args, "full_speed", False))
     days = min(args.days, MAX_INTRADAY_DAYS)
     store = MarketStore(args.db)
-    client = CachedClient(_dhan(), store)
+    client = CachedClient(_dhan(background=not full_speed), store)
     if args.universe == "nse" and not args.symbols:
         ids = client.list_nse_equities(series=config.NSE_STOCK_SERIES)
         symbols = list(ids)
@@ -62,85 +81,48 @@ def cmd_backfill(args) -> None:
     if missing:
         print(f"Skipping (not in Dhan instrument list): {', '.join(missing)}")
 
-    series = [(s, "NSE_EQ", "EQUITY", sid) for s, sid in ids.items()]
-    if not args.no_benchmark:
-        b = config.BENCHMARK
-        store.upsert_instruments({b["name"]: str(b["security_id"])}, segment=b["segment"])
-        series.append((b["name"], b["segment"], b["instrument"], str(b["security_id"])))
-    if not args.no_sector_indices and Path(config.SECTOR_INDEX_FILE).exists():
-        # the NSE sector indices in sector_indices.csv: sector RS in the dashboard and in backtests
-        from screener.relative_strength import load_sector_map
-        idx = {bm.name: bm.security_id for bm in load_sector_map(Path(config.SECTOR_INDEX_FILE)).values() if bm.kind == "index"}
-        store.upsert_instruments(idx, segment="IDX_I")
-        series += [(name, "IDX_I", "INDEX", str(sid)) for name, sid in idx.items()]
-
+    series = stock_series(ids) + index_series(config, store, benchmark=not args.no_benchmark,
+                                              sector_indices=not args.no_sector_indices)
     now = client.now()
-    intraday_from = datetime.combine((now - timedelta(days=days)).date(), time(9, 0))
     daily_days = args.daily_days or (config.DAILY_HISTORY_DAYS if args.universe == "nse" else 5 * 365)
-    daily_from = datetime.combine((now - timedelta(days=daily_days)).date(), time())
-    daily_to = datetime.combine(now.date(), time())
     intervals = [] if args.daily_only else args.interval
-    calls = len(series) * (1 + sum(-(-days // 89) for _ in intervals))
-    # Each request waits about a second for Dhan's answer, so the speed is min(workers, the rate limit) a second.
+    calls = estimate_requests(len(series), days, intervals)
+    # Each request waits about a second for Dhan's answer, so the speed is min(workers, the rate limit) a
+    # second; the shared request budget may slow it further (Dhan's hourly limit, the app's share).
     per_s = min(max(1, args.workers), config.DATA_API_MAX_PER_SECOND)
-    print(f"Backfilling {len(series)} series into {args.db}: daily since {daily_from.date()}"
-          + (f", {'/'.join(map(str, intervals))}-min since {intraday_from.date()}" if intervals else "")
+    print(f"Backfilling {len(series)} series into {args.db}: daily since {(now - timedelta(days=daily_days)).date()}"
+          + (f", {'/'.join(map(str, intervals))}-min since {(now - timedelta(days=days)).date()}" if intervals else "")
           + f". Up to ~{calls:,} requests (~{calls / per_s / 60:,.0f} min at ~{per_s:g} a second) on a first run;"
           " re-runs only fetch what is missing.")
+    budget = getattr(client.inner, "budget", None)
+    if budget is not None:
+        caps = budget.caps(background=not full_speed)
+        print(f"Dhan request budget (data/{budget.status().get('file')}, shared with the app): at most "
+              f"{caps['second']}/s, {caps['minute']:,}/min, {caps['hour']:,}/hour"
+              + ("" if full_speed else f", {budget.background_day_max:,} a day as background work")
+              + "; requests wait for room instead of being refused.")
 
-    t0, total, failed = _time.monotonic(), 0, []
-    auth_failed = threading.Event()
-    lock = threading.Lock()
-    finished = [0]
+    def progress(e):
+        if "note" in e:
+            print(f"  ... {e['note']}", flush=True)
+        elif e.get("refused"):
+            print(f"[{e['done']:>4}/{e['total']}] {e['name']:<12} refused for Dhan's rate limit: queued again", flush=True)
+        elif e.get("error"):
+            print(f"[{e['done']:>4}/{e['total']}] {e['name']:<12} FAILED: {e['error']}", flush=True)
+        else:
+            print(f"[{e['done']:>4}/{e['total']}] {e['name']:<12} {'  '.join(e['parts'])}", flush=True)
 
-    def one(name, seg, inst, sid):
-        """All candles for one series. Several run at once (--workers); each request waits about a
-        second for Dhan, and the client's rate limiter keeps the total within Dhan's limit."""
-        nonlocal total
-        if auth_failed.is_set():
-            return
-        parts = []
-        try:
-            n = client.sync(seg, sid, DAILY, daily_from, daily_to,
-                            lambda a, b, sid=sid, seg=seg, inst=inst:
-                                client.inner.daily_candles(sid, a.date(), b.date(), seg, inst),
-                            DAILY_CHUNK)
-            parts.append(f"daily +{n}")
-            got = n
-            for iv in intervals:
-                n = client.sync(seg, sid, str(iv), intraday_from, now,
-                                lambda a, b, sid=sid, seg=seg, inst=inst, iv=iv:
-                                    client.inner.intraday_candles(sid, a, b, iv, seg, inst),
-                                INTRADAY_CHUNK)
-                parts.append(f"{iv}m +{n}")
-                got += n
-            with lock:
-                total += got
-                finished[0] += 1
-                print(f"[{finished[0]:>4}/{len(series)}] {name:<12} {'  '.join(parts)}", flush=True)
-        except DhanError as exc:
-            with lock:
-                failed.append(name)
-                finished[0] += 1
-                print(f"[{finished[0]:>4}/{len(series)}] {name:<12} FAILED: {exc}", flush=True)
-            if exc.is_auth:
-                auth_failed.set()
-
-    workers = max(1, args.workers)
-    if workers == 1:
-        for s in series:
-            one(*s)
-    else:
-        from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="backfill") as pool:
-            for f in [pool.submit(one, *s) for s in series]:
-                f.result()
-    if auth_failed.is_set():
+    try:
+        res = run_backfill(client, series, days=days, daily_days=daily_days, intervals=intervals,
+                           workers=max(1, args.workers), now=now, progress=progress)
+    except KeyboardInterrupt:
+        sys.exit("\nStopped (progress so far is saved; re-run to continue).")
+    if res["auth"]:
         sys.exit("Credentials rejected - generate a new token and re-run (progress so far is saved).")
-    print(f"\nDone in {_time.monotonic() - t0:,.0f}s: {total:,} bars written, {client.fetches} API calls, "
+    print(f"\nDone in {res['seconds']:,.0f}s: {res['bars']:,} bars written, {res['calls']} API calls, "
           f"database {_db_size(args.db)}.")
-    if failed:
-        print(f"Failed: {', '.join(failed)} - re-run to retry just those ranges.")
+    if res["failed"]:
+        print(f"Failed: {', '.join(res['failed'])} - re-run to retry just those ranges.")
 
 
 # ------------------------------------------------------------------- status
@@ -206,6 +188,7 @@ def cmd_alerts(args) -> None:
 
 
 def main() -> None:
+    _load_settings()                    # before the parser: its defaults (e.g. --workers) come from the config
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--db", default=str(config.DB_PATH), help="SQLite file (default: data/market.sqlite)")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -223,8 +206,11 @@ def main() -> None:
     b.add_argument("--watchlist", default=str(config.WATCHLIST_FILE))
     b.add_argument("--no-benchmark", action="store_true", help="skip the NIFTY 50 index")
     b.add_argument("--no-sector-indices", action="store_true", help="skip the NSE sector indices (needed for sector RS)")
-    b.add_argument("--workers", type=int, default=config.HISTORY_WORKERS,
+    b.add_argument("--workers", type=int, default=config.BACKFILL_WORKERS,
                    help="series downloaded at once (default %(default)s; Dhan's per-second limit still applies)")
+    b.add_argument("--full-speed", action="store_true",
+                   help="use the screener's full share of Dhan's limits instead of the background share "
+                        "(only when the app is not running)")
     b.set_defaults(func=cmd_backfill)
 
     s = sub.add_parser("status", help="show what is stored")

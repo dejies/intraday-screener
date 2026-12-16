@@ -8,6 +8,7 @@ import io
 import logging
 import threading
 import time as _time
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -21,7 +22,10 @@ SCRIP_MASTER_URL = "https://images.dhan.co/api-data/api-scrip-master.csv"
 IST = "Asia/Kolkata"
 
 AUTH_ERROR_CODES = {"DH-901", "807", "808", "809", "810"}
-RATE_LIMIT_CODES = {"DH-904", "805"}
+# DH-904 / 805: Dhan's rate limit. BUDGET_WAIT: not sent at all, because the shared request budget
+# (screener/dhan_budget.py) had no room in time; callers treat both the same way: queue it again.
+RATE_LIMIT_CODES = {"DH-904", "805", "RATE_LIMIT", "BUDGET_WAIT"}
+RATE_LIMIT_RETRIES = 4          # refusals of one request (each after the shared pause) before giving up
 # NSE stock series: EQ normal | BE/BZ trade-for-trade (delivery only) | SM/ST/SZ SME platform
 STOCK_SERIES = ("EQ", "BE", "BZ", "SM", "ST", "SZ")
 
@@ -237,7 +241,8 @@ class DhanClient(DhanInstruments):
     label = "Dhan (live)"
 
     def __init__(self, client_id: str, access_token: str, data_per_second: float = 4,
-                 cache_dir: Path | None = None, timeout: float = 15, deadline: float = 30):
+                 cache_dir: Path | None = None, timeout: float = 15, deadline: float = 30,
+                 budget=None, background: bool = False):
         if not client_id or not access_token:
             raise ValueError(
                 "DHAN_CLIENT_ID and DHAN_ACCESS_TOKEN must be set (see .env.example)."
@@ -256,20 +261,63 @@ class DhanClient(DhanInstruments):
         self._quote_limiter = RateLimiter(1.0)   # documented: 1 request / second
         self._interval_as_int = False            # docs show "5" but call it an integer enum
         self._interval_confirmed = False         # set once a call succeeds with the current format
+        # The shared request budget (screener/dhan_budget.py): counts every data request against Dhan's
+        # per-second / minute / hour / day limits, across processes, and pauses all of them after a refusal.
+        self.budget = budget
+        self.background = background             # the nightly backfill: a smaller share of each limit
+        self.cancel: threading.Event | None = None   # set -> requests waiting for room give up (backfill stop)
+        self._local = threading.local()          # per-thread max wait for room (wait_limit)
 
     def set_token(self, token: str) -> None:
         """Use a new access token from the next request on (after an auto-renewal)."""
         self.session.headers["access-token"] = token
+
+    @contextmanager
+    def wait_limit(self, seconds: float | None):
+        """Requests from this thread wait at most `seconds` for room in the request budget, then fail
+        (code BUDGET_WAIT) instead of waiting longer, e.g. a chart the browser is waiting for."""
+        prev = getattr(self._local, "max_wait", None)
+        self._local.max_wait = seconds
+        try:
+            yield
+        finally:
+            self._local.max_wait = prev
+
+    def _take_budget(self, path: str) -> None:
+        if self.budget is None:
+            return
+        from .dhan_budget import BudgetWait
+        try:
+            self.budget.acquire(background=self.background, max_wait=getattr(self._local, "max_wait", None),
+                                cancel=self.cancel)
+        except BudgetWait as exc:
+            raise DhanError(f"{path}: not sent: {exc}", "BUDGET_WAIT") from None
+
+    @staticmethod
+    def _retry_after(resp) -> float | None:
+        try:
+            v = float(resp.headers.get("Retry-After"))
+            return v if 0 < v <= 3600 else None
+        except (TypeError, ValueError, AttributeError):
+            return None
 
     # ------------------------------------------------------------------ helpers
     @staticmethod
     def now() -> datetime:
         return pd.Timestamp.now(tz=IST).tz_localize(None).to_pydatetime()
 
-    def _post(self, path: str, body: dict, limiter: RateLimiter, retries: int = 2) -> dict:
+    def _post(self, path: str, body: dict, limiter: RateLimiter, retries: int = 2,
+              rate_retries: int = RATE_LIMIT_RETRIES) -> dict:
+        """POST with retries: network errors `retries` times; rate-limit refusals up to `rate_retries` times
+        after the shared pause (data requests with a budget), else `retries` times after a growing sleep;
+        a request sent with a token that was renewed meanwhile, once."""
         renewed_retry = True
-        for attempt in range(retries + 1):
+        data_api = limiter is self._data_limiter
+        net_tries = refusals = 0
+        while True:
             limiter.wait()
+            if data_api:
+                self._take_budget(path)
             sent_with = self.session.headers.get("access-token")
             try:
                 resp = call_with_deadline(lambda: self.session.post(BASE_URL + path, json=body, timeout=self.timeout),
@@ -277,8 +325,9 @@ class DhanClient(DhanInstruments):
             except Deadline as exc:
                 raise DhanError(f"Network error calling {path}: {exc}") from None
             except requests.RequestException as exc:
-                if attempt < retries:
-                    _time.sleep(1 + attempt)
+                if net_tries < retries:
+                    net_tries += 1
+                    _time.sleep(net_tries)
                     continue
                 raise DhanError(f"Network error calling {path}: {exc}") from exc
             if resp.ok:
@@ -292,14 +341,20 @@ class DhanClient(DhanInstruments):
                 err = {"errorMessage": resp.text[:300]}
             error = DhanError(f"{path}: HTTP {resp.status_code} {self._error_text(err)}",
                               self._error_code(err), resp.status_code)
-            if error.is_rate_limit and attempt < retries:
-                _time.sleep(2 * (attempt + 1))
+            if error.is_rate_limit:
+                refusals += 1
+                shared = data_api and self.budget is not None
+                if shared:
+                    self.budget.refused(self._retry_after(resp))   # every process waits; acquire() honours it
+                if refusals > (rate_retries if shared else retries):
+                    raise error
+                if not shared:
+                    _time.sleep(self._retry_after(resp) or 2 * refusals)
                 continue
             if error.is_auth and renewed_retry and self.session.headers.get("access-token") != sent_with:
                 renewed_retry = False            # sent with the old token while it was being renewed: once more
                 continue
             raise error
-        raise DhanError(f"{path}: retries exhausted")
 
     @staticmethod
     def _error_code(err) -> str | None:
@@ -307,6 +362,8 @@ class DhanClient(DhanInstruments):
             for k in ("errorCode", "error_code", "code"):
                 if err.get(k) is not None:
                     return str(err[k])
+            if str(err.get("errorType") or "").lower() == "rate_limit":   # {"errorType": "Rate_Limit", ...}
+                return "RATE_LIMIT"
             data = err.get("data")
             if isinstance(data, dict) and len(data) == 1:   # e.g. {"data": {"806": "Data APIs not Subscribed"}}
                 return str(next(iter(data)))

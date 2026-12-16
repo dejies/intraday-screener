@@ -50,8 +50,10 @@ def cmd_build(args) -> None:
               "(re-run after setting them to fill sectors for the remaining stocks)")
     else:
         from screener.dhan_client import DhanClient, DhanError
+        from screener import dhan_budget
         client = DhanClient(config.DHAN_CLIENT_ID, config.DHAN_ACCESS_TOKEN,
-                            data_per_second=config.DATA_API_MAX_PER_SECOND, cache_dir=config.DATA_DIR)
+                            data_per_second=config.DATA_API_MAX_PER_SECOND, cache_dir=config.DATA_DIR,
+                            budget=dhan_budget.shared(config), background=True)
         print("3/4  Dhan Company Info …")
         try:
             r = uv.fetch_company_info(client, store, uv.attach_dhan_ids(stocks, ids), args.info_max_age)
@@ -72,8 +74,10 @@ def cmd_update(args) -> None:
     info_client = None
     if args.info_limit > 0 and config.DHAN_CLIENT_ID and config.DHAN_ACCESS_TOKEN:
         from screener.dhan_client import DhanClient
+        from screener import dhan_budget
         info_client = DhanClient(config.DHAN_CLIENT_ID, config.DHAN_ACCESS_TOKEN,
-                                 data_per_second=config.DATA_API_MAX_PER_SECOND, cache_dir=config.DATA_DIR)
+                                 data_per_second=config.DATA_API_MAX_PER_SECOND, cache_dir=config.DATA_DIR,
+                                 budget=dhan_budget.shared(config), background=True)
     res = uv.update_watchlist(Path(args.out), store, DhanInstruments(cache_dir=config.DATA_DIR),
                               src_dir=config.DATA_DIR / "sources", info_client=info_client,
                               info_limit=args.info_limit, info_max_age=args.info_max_age,

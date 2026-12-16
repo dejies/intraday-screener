@@ -26,7 +26,7 @@ GATES = {
 }
 GROUPS = ["Universe and session", "Strategies", "Setup score", "Hard filters and votes", "Indicators and timeframes",
           "Candidates", "Alerts", "Refresh intervals", "Access token", "Dashboard", "World news", "Breakout watch",
-          "Announcements", "Stock list"]
+          "Announcements", "Stock list", "Dhan request limits and history backfill"]
 
 
 def F(key, label, type_, group, **kw) -> dict:
@@ -250,6 +250,29 @@ def _fields() -> list[dict]:
           min=0.1, max=50, help="a list that suddenly loses many stocks is a bad download: the old list is kept"),
         F("STOCKLIST_KEEP_BACKUPS", "Previous watchlist.csv copies to keep", "int", GROUPS[13], min=1, max=90,
           help="in data/sources/backups"),
+
+        F("REQUEST_BUDGET_FRACTION", "Use at most this share of each Dhan limit", "float", GROUPS[14], min=0.5, max=1,
+          help="Dhan allows 5 a second, 1,000 a minute, 10,000 an hour and 1,00,000 a day per account; the app, "
+               "history.py and universe.py count together in data/dhan_usage.sqlite and wait for room instead of "
+               "being refused. 0.9 = up to 4/s, 900/min, 9,000/hour"),
+        F("REQUEST_BACKGROUND_FRACTION", "Background work (backfill) only while each window is under", "float",
+          GROUPS[14], min=0.1, max=1, help="the share of each limit; the screener keeps the rest. 0.7 = 3/s, 700/min, 7,000/hour"),
+        F("REQUEST_BACKGROUND_DAY_MAX", "Background requests per day at most", "int", GROUPS[14], min=0, max=100000,
+          help="a trading day of the screener needs about 50,000-60,000 at 600 stocks in the full scan"),
+        F("REQUEST_PAUSE_MAX_SECONDS", "After refusals, pause every request for up to (s)", "int", GROUPS[14], min=5, max=600,
+          help="the shared pause doubles from 2 s with each refusal, and starts small again after two quiet minutes"),
+        F("BACKFILL_ENABLED", "Download the day's candles every night (history backfill)", "bool", GROUPS[14],
+          help="as `python history.py backfill`, for every stock the screener follows plus NIFTY 50 and the "
+               "sector indices; skipped after weekends and holidays with nothing new"),
+        F("BACKFILL_START", "Start at (IST)", "time", GROUPS[14],
+          help="a start missed while the app was off runs as soon as it is up, until the stop time"),
+        F("BACKFILL_STOP", "Stop at (IST)", "time", GROUPS[14],
+          help="a run still going stops here and continues the next night; leave an hour before 09:00, "
+               "when the screener loads the day's history"),
+        F("BACKFILL_WORKERS", "Series downloaded at once", "int", GROUPS[14], min=1, max=4),
+        F("BACKFILL_INTRADAY_DAYS", "5-min history kept (days)", "int", GROUPS[14], min=30, max=1825,
+          help="a longer history is downloaded once (a first run of 365 days is ~20,000 requests: a night)"),
+        F("BACKFILL_DAILY_DAYS", "Daily history kept (days)", "int", GROUPS[14], min=365, max=3650),
     ]
     for x in f:
         x.setdefault("restart", False)
@@ -344,6 +367,11 @@ def coerce(field: dict, raw):
         if len(raw) < field.get("min_items", 0):
             raise ValueError(f"choose at least {field['min_items']}")
         return [x for x in field["options"] if x in raw]          # canonical order, no duplicates
+    if t == "time":
+        m = re.fullmatch(r"(\d{1,2})[:.](\d{2})", str(raw or "").strip())
+        if not m or int(m[1]) > 23 or int(m[2]) > 59:
+            raise ValueError(f"'{raw}' isn't a time like 21:00")
+        return f"{int(m[1]):02d}:{m[2]}"
     if t == "times":
         if raw is None:
             raw = []
@@ -411,6 +439,10 @@ def cross_checks(cfg) -> dict[str, str]:
     lo, hi = getattr(cfg, "TABLE_CHG_PCT_MIN", None), getattr(cfg, "TABLE_CHG_PCT_MAX", None)
     if lo is not None and hi is not None and lo > hi:
         errs["TABLE_CHG_PCT_MAX"] = "must be at least the 'from' value"
+    if getattr(cfg, "BACKFILL_START", "21:00") == getattr(cfg, "BACKFILL_STOP", "08:00"):
+        errs["BACKFILL_STOP"] = "must differ from the start time"
+    if getattr(cfg, "REQUEST_BACKGROUND_FRACTION", 0.7) > getattr(cfg, "REQUEST_BUDGET_FRACTION", 0.9):
+        errs["REQUEST_BACKGROUND_FRACTION"] = "can't be above the share for the whole app"
     r = cfg.ALERT_RULES.get("rvol_cross", {})
     if r.get("rearm_below", 0) >= r.get("threshold", 1):
         errs["ALERT_RULES.rvol_cross.rearm_below"] = "must be below the threshold"
@@ -466,8 +498,10 @@ def apply(cfg, changes: dict, defaults: dict, reset: list[str] | None = None) ->
     trial = type("Trial", (), {})()
     for k in ("MACD_FAST", "MACD_SLOW", "RVOL_MIN_SESSIONS", "RVOL_LOOKBACK_SESSIONS", "SCORE_BOUNDS",
               "SCORE_WEIGHTS", "ALERT_RULES", "MIN_PRICE", "MAX_PRICE", "TABLE_CHG_PCT_MIN", "TABLE_CHG_PCT_MAX",
-              "PV_VOLUME_UP", "PV_VOLUME_DOWN"):
-        setattr(trial, k, copy.deepcopy(getattr(cfg, k)))
+              "PV_VOLUME_UP", "PV_VOLUME_DOWN", "BACKFILL_START", "BACKFILL_STOP", "REQUEST_BUDGET_FRACTION",
+              "REQUEST_BACKGROUND_FRACTION"):
+        if hasattr(cfg, k):
+            setattr(trial, k, copy.deepcopy(getattr(cfg, k)))
     for key, v in plan.items():
         root, _ = _split(key)
         if hasattr(trial, root):

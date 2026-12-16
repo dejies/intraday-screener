@@ -65,11 +65,15 @@ def make_client(args, cfg, symbols):
                            indices=sector_ids)
         db_path = ":memory:"
     else:
+        from screener import dhan_budget
         from screener.dhan_client import DhanClient
         try:
+            # every data request is counted in the shared request budget (data/dhan_usage.sqlite) with
+            # history.py and the other tools, and waits for room instead of being refused by Dhan
             inner = DhanClient(cfg.DHAN_CLIENT_ID, cfg.DHAN_ACCESS_TOKEN,
                                data_per_second=cfg.DATA_API_MAX_PER_SECOND, cache_dir=cfg.DATA_DIR,
-                               deadline=getattr(cfg, "API_REQUEST_DEADLINE_SECONDS", 30))
+                               deadline=getattr(cfg, "API_REQUEST_DEADLINE_SECONDS", 30),
+                               budget=dhan_budget.shared(cfg))
         except ValueError as exc:
             sys.exit(f"{exc}\nOr run with --demo to try the dashboard on simulated data.")
         db_path = args.db
@@ -140,7 +144,8 @@ SECURITY_HEADERS = {
 
 
 def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] = None,
-               settings_defaults: Optional[dict] = None, tokens=None, news=None, announce=None, stocklist=None):
+               settings_defaults: Optional[dict] = None, tokens=None, news=None, announce=None, stocklist=None,
+               backfill=None, budget=None):
     """FastAPI app: static dashboard, JSON API, and /ws for incremental pushes.
 
     Local-only safety: requests must name a local Host (stops DNS-rebinding pages), POST bodies must
@@ -326,6 +331,33 @@ def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] =
             return JSONResponse({"error": "an update is already running"}, status_code=409)
         return {"available": True, "started": True, **stocklist.status()}
 
+    NO_BACKFILL = "the history backfill runs in live mode with the database (not in demo mode)"
+
+    @app.get("/api/backfill")
+    def backfill_status():
+        """The nightly history backfill and the shared Dhan request budget (Settings page)."""
+        usage = budget.status() if budget is not None else None
+        if backfill is None:
+            return {"available": False, "reason": NO_BACKFILL, "budget": usage}
+        return {"available": True, **backfill.status()}
+
+    @app.post("/api/backfill/{action}")
+    async def backfill_action(action: str, request: Request):
+        """Settings → History backfill → Run now / Stop."""
+        if await json_body(request) is None:
+            return JSONResponse({"error": "send JSON (Content-Type: application/json)"}, status_code=415)
+        if backfill is None:
+            return JSONResponse({"error": NO_BACKFILL}, status_code=409)
+        if action == "run":
+            if not backfill.start_now("manual"):
+                return JSONResponse({"error": "a backfill is already running"}, status_code=409)
+        elif action == "stop":
+            if not backfill.stop_now():
+                return JSONResponse({"error": "no backfill is running"}, status_code=409)
+        else:
+            return JSONResponse({"error": f"unknown action {action}"}, status_code=404)
+        return {"available": True, "ok": True, **backfill.status()}
+
     @app.get("/api/state")
     def state(alerts_since: Optional[int] = None):
         return engine.snapshot(alerts_since=alerts_since)
@@ -348,7 +380,13 @@ def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] =
 
     @app.get("/api/chart/{symbol}")
     def chart(symbol: str, interval: int = 5):
-        data = engine.chart_data(symbol, interval)
+        try:
+            data = engine.chart_data(symbol, interval)
+        except Exception as exc:
+            if getattr(exc, "is_rate_limit", False):      # Dhan's request limit is busy: the page retries soon
+                return JSONResponse({"error": "Waiting for room in Dhan's request limit: the chart loads in a "
+                                              "few seconds.", "retry_in": 15}, status_code=503)
+            raise
         return data if data is not None else not_found(symbol)
 
     def _list(v: Optional[str]):
@@ -395,6 +433,9 @@ def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] =
             return JSONResponse(res, status_code=422)
         if res["applied"] or res["restart"]:
             engine.refresh_config()
+            if budget is not None:                          # the request budget's shares apply at once
+                from screener import dhan_budget
+                budget.configure(**dhan_budget.settings_from(cfg))
             broadcaster.interval = getattr(cfg, "PUSH_INTERVAL_SECONDS", broadcaster.interval)
             if settings_path is not None:
                 try:
@@ -594,6 +635,26 @@ def main() -> None:
 
         stocklist = StockListUpdater(cfg, store=store, info_client=getattr(client, "inner", client),
                                      apply=apply_stocklist, engine=engine, ready_fn=lambda: bool(engine.ids))
+    budget = getattr(getattr(client, "inner", client), "budget", None)
+    if budget is not None:
+        engine.usage_status = budget.status             # header badge + Settings (data/dhan_usage.sqlite)
+    backfill = None
+    if not args.demo and store is not None and budget is not None:   # nightly history backfill (screener/backfill.py)
+        from screener.backfill import BackfillScheduler
+
+        def backfill_client():
+            """A second Dhan client for the backfill: same store and request budget, background share."""
+            from screener.cache import CachedClient
+            from screener.dhan_client import DhanClient
+            inner = DhanClient(cfg.DHAN_CLIENT_ID, cfg.DHAN_ACCESS_TOKEN,
+                               data_per_second=cfg.DATA_API_MAX_PER_SECOND, cache_dir=cfg.DATA_DIR,
+                               deadline=getattr(cfg, "API_REQUEST_DEADLINE_SECONDS", 30),
+                               budget=budget, background=True)
+            return CachedClient(inner, store)
+
+        backfill = BackfillScheduler(cfg, store=store, client_factory=backfill_client, budget=budget,
+                                     ids_fn=lambda: dict(engine.ids), engine=engine,
+                                     ready_fn=lambda: bool(engine.ids))
     threading.Thread(target=engine.run_forever, args=(stop,), daemon=True, name="screener").start()
     if tokens is not None:
         tokens.start(stop)
@@ -603,6 +664,8 @@ def main() -> None:
         announce.start(stop)
     if stocklist is not None:
         stocklist.start(stop)
+    if backfill is not None:
+        backfill.start(stop)
     url = f"http://{cfg.HOST}:{args.port}"
     log.info("Dashboard on %s  (source: %s, universe: %s, %d symbols, history: %s)", url, client.label,
              args.universe, len(engine.symbols), store.label if store else "off")
@@ -611,7 +674,7 @@ def main() -> None:
     try:
         import uvicorn
         app = create_app(engine, cfg, settings_path, defaults, tokens=tokens, news=news, announce=announce,
-                         stocklist=stocklist)
+                         stocklist=stocklist, backfill=backfill, budget=budget)
         uvicorn.run(app, host=cfg.HOST, port=args.port, log_level="warning", ws_max_size=1 << 20,
                     log_config=None)                 # use our logging: JSON file, redaction
     finally:
