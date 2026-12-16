@@ -36,6 +36,7 @@ log = logging.getLogger(__name__)
 PRE_OPEN, MARKET_OPEN, MARKET_CLOSE = time(9, 0), time(9, 15), time(15, 30)
 CHART_MAX_WAIT_SECONDS = 10     # a chart waits at most this long for room in Dhan's request limit, then retries
 CHART_RETRY_SECONDS = 15        # a chart drawn from stored candles (no room at Dhan) tries again this soon
+CHART_FINAL_AFTER = timedelta(minutes=35)   # past the close and the post-close session (15:40-16:00): final
 RATE_LIMIT_MSG = ("Dhan request limit: requests refused or held back for Dhan's rate limit; "
                   "they are queued again and retried automatically")
 
@@ -92,6 +93,22 @@ def _next_candle_close(now: datetime, interval: int) -> datetime | None:
     step = timedelta(minutes=interval)
     nxt = midnight + step * (int((max(now, open_) - midnight) / step) + 1)   # first boundary after now (and after the open)
     return min(nxt, close)
+
+
+def candles_final_to(now: datetime) -> datetime:
+    """How far a chart needs candles at `now`: `now` while a session is on and until CHART_FINAL_AFTER past
+    its close; after that (the evening, the night, a weekend, the next morning before the open) the end of
+    the last session plus that margin. Nothing trades later, so once candles up to there are stored, a chart
+    is drawn from the database without asking Dhan."""
+    cal = get_calendar()
+    times = cal.session_times(now.date())
+    if times is not None and now >= datetime.combine(now.date(), times[0]):
+        end = datetime.combine(now.date(), times[1]) + CHART_FINAL_AFTER
+    else:                                              # before today's session, or no session today
+        day = cal.previous_trading_day(now.date())
+        last = cal.session_times(day)
+        end = datetime.combine(day, last[1] if last else MARKET_CLOSE) + CHART_FINAL_AFTER
+    return min(now, end)
 
 
 def chart_timing(now: datetime, interval: int, settle: float = 0.0, speed: float = 1.0) -> dict:
@@ -1702,8 +1719,8 @@ class ScreenerEngine:
             limit = inner.wait_limit(CHART_MAX_WAIT_SECONDS) if hasattr(inner, "wait_limit") else nullcontext()
             stale = None
             with limit:
-                try:
-                    df = self.client.intraday_candles(sid, start, now, base)
+                try:                                   # after the close: up to the last session's end only
+                    df = self.client.intraday_candles(sid, start, candles_final_to(now), base)
                 except Exception as exc:
                     store = getattr(self.client, "store", None)
                     if not getattr(exc, "is_rate_limit", False) or store is None:
