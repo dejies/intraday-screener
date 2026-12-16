@@ -273,6 +273,11 @@ def _fields() -> list[dict]:
         F("BACKFILL_INTRADAY_DAYS", "5-min history kept (days)", "int", GROUPS[14], min=30, max=1825,
           help="a longer history is downloaded once (a first run of 365 days is ~20,000 requests: a night)"),
         F("BACKFILL_DAILY_DAYS", "Daily history kept (days)", "int", GROUPS[14], min=365, max=3650),
+        F("DAILY_PREFETCH_ENABLED", "Get the day's daily history ready before 09:00", "bool", GROUPS[14],
+          help="fetches the daily candles the 09:00 load needs that the night run didn't (e.g. the PC was "
+               "off overnight), so at 09:00 the history loads from the database in seconds"),
+        F("DAILY_PREFETCH_START", "From (IST)", "time", GROUPS[14],
+          help="on trading days, until 09:00; ~3,200 stocks take ~15-20 min when nothing is stored yet"),
     ]
     for x in f:
         x.setdefault("restart", False)
@@ -441,6 +446,8 @@ def cross_checks(cfg) -> dict[str, str]:
         errs["TABLE_CHG_PCT_MAX"] = "must be at least the 'from' value"
     if getattr(cfg, "BACKFILL_START", "21:00") == getattr(cfg, "BACKFILL_STOP", "08:00"):
         errs["BACKFILL_STOP"] = "must differ from the start time"
+    if str(getattr(cfg, "DAILY_PREFETCH_START", "08:00")) >= "09:00":
+        errs["DAILY_PREFETCH_START"] = "must be before 09:00, when the screener loads the day's history"
     if getattr(cfg, "REQUEST_BACKGROUND_FRACTION", 0.7) > getattr(cfg, "REQUEST_BUDGET_FRACTION", 0.9):
         errs["REQUEST_BACKGROUND_FRACTION"] = "can't be above the share for the whole app"
     r = cfg.ALERT_RULES.get("rvol_cross", {})
@@ -499,7 +506,7 @@ def apply(cfg, changes: dict, defaults: dict, reset: list[str] | None = None) ->
     for k in ("MACD_FAST", "MACD_SLOW", "RVOL_MIN_SESSIONS", "RVOL_LOOKBACK_SESSIONS", "SCORE_BOUNDS",
               "SCORE_WEIGHTS", "ALERT_RULES", "MIN_PRICE", "MAX_PRICE", "TABLE_CHG_PCT_MIN", "TABLE_CHG_PCT_MAX",
               "PV_VOLUME_UP", "PV_VOLUME_DOWN", "BACKFILL_START", "BACKFILL_STOP", "REQUEST_BUDGET_FRACTION",
-              "REQUEST_BACKGROUND_FRACTION"):
+              "REQUEST_BACKGROUND_FRACTION", "DAILY_PREFETCH_START"):
         if hasattr(cfg, k):
             setattr(trial, k, copy.deepcopy(getattr(cfg, k)))
     for key, v in plan.items():

@@ -140,6 +140,11 @@ BACKFILL_WORKERS = 2            # series downloaded at once (each waits ~1 s for
 BACKFILL_INTRADAY_DAYS = 365    # 5-min history kept (backtests, the chart, RVOL baselines)
 BACKFILL_DAILY_DAYS = 1825      # daily history kept (5 years)
 BACKFILL_INTERVALS = (5,)       # intraday candle sizes downloaded
+# The night run fetches each stock's daily candle once it is final (from 18:00), so the 09:00 daily-history
+# load reads the database in seconds. On a trading morning, from DAILY_PREFETCH_START until 09:00, the
+# screener fetches whatever is still missing (the PC was off overnight, or Dhan hadn't published a candle).
+DAILY_PREFETCH_ENABLED = True
+DAILY_PREFETCH_START = "08:00"  # IST, before 09:00
 
 # --- Candles / indicators -----------------------------------------------------
 CANDLE_INTERVAL_MIN = 5         # Dhan supports 1, 5, 15, 25, 60

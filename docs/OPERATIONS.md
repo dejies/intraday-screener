@@ -26,13 +26,13 @@ For development, `pip install -e ".[test]"` also installs the commands `screener
 | When (IST) | What | Command |
 |---|---|---|
 | Before 08:45 | Only after a day or more with the app stopped: new access token if it expired (the app renews it otherwise; `manage.py check` shows the expiry) | edit `.env` |
-| 08:30 (all-NSE mode) | Daily candles for every stock, only if the app was off overnight (the nightly backfill did it otherwise) | `history.py backfill --universe nse --daily-only` |
+| 08:00–09:00 | The app fetches the daily candles the night run didn't get (all of them if it was off overnight: start it by 08:30), so the 09:00 daily-history load reads the database in seconds | automatic (Settings → *Get the day's daily history ready before 09:00*); or `history.py backfill --universe nse --daily-only` |
 | 08:45–09:10 | Check, then start; plug the Mac in and keep the lid open | `scripts/start.sh` |
 | 09:15–15:30 | Watch; the 🔔 badge and CRITICAL toasts flag problems | dashboard |
 | After 15:30 | Review alerts and the **Breakout watch** tab (today's signals, what followed, the hit rate); back up; stop with Ctrl+C | `history.py alerts --days 1`, `scripts/backup.sh` |
 | 05:00–09:15, 15:30–23:00 | The **Announcements** window checks NSE's corporate filings every 15 min (only while the app runs); new bullish / bearish ones beep and open it | dashboard (**N**) |
 | 08:00 | The app updates `watchlist.csv` (new listings, delistings, series changes) and switches to it; if it wasn't running, at the next start | automatic (Settings → Stock list) |
-| 21:00–08:00 | After a trading day the app downloads the day's candles for every stock it follows into `data/market.sqlite` (about an hour; a first run about 3 hours). Still going at 08:00, it stops and continues the next night; a missed 21:00 runs when the app is next up inside the window. Only while the app runs | automatic (Settings → *Dhan request limits and history backfill*: Run now / Stop) |
+| 21:00–08:00 | After a trading day the app downloads the day's candles for every stock it follows into `data/market.sqlite` (about an hour; a first run about 3 hours), including each final daily candle, so the next 09:00 load needs no Dhan requests. Still going at 08:00, it stops and continues the next night; a missed 21:00 runs when the app is next up inside the window. Only while the app runs | automatic (Settings → *Dhan request limits and history backfill*: Run now / Stop) |
 | December | Add next year's NSE holidays | edit `nse_holidays.csv` (§5) |
 
 On an NSE holiday the header shows **NSE holiday: …**, the banner says the market is closed, polling
