@@ -9,8 +9,9 @@ count their requests in one small SQLite file (data/dhan_usage.sqlite). Before e
   the window has room again, instead of sending it to be refused;
 * "background" work (the nightly backfill) only uses REQUEST_BACKGROUND_FRACTION of each window and at most
   REQUEST_BACKGROUND_DAY_MAX requests a day, so it never takes the room the screener needs;
-* after a refusal every process pauses together (2 s, then 4, 8 ... up to REQUEST_PAUSE_MAX_SECONDS; back to
-  2 s after two quiet minutes), honouring Dhan's Retry-After when it sends one.
+* after a refusal every process pauses together (2 s; each further refusal with no request getting through
+  in between doubles it, up to REQUEST_PAUSE_MAX_SECONDS; back to 2 s as soon as a request goes through, or
+  after two quiet minutes), honouring Dhan's Retry-After when it sends one.
 
 The second and minute windows slide (exact request times); the hour counts the last 61 whole minutes (a
 little over an hour, so never under-counted); the day is the IST calendar day (Dhan doesn't say when its
@@ -83,6 +84,7 @@ class RequestBudget:
         self._last_wait_log = 0.0
         self.waited_s = 0.0                     # this process: total time requests waited for room
         self.waits = 0                          # this process: requests that had to wait
+        self._backoff_seen = 0.0                # the shared backoff as last read (succeeded() resets it)
         self.configure(limits=limits or DHAN_LIMITS, fraction=fraction, background_fraction=background_fraction,
                        background_day_max=background_day_max, pause_max=pause_max)
         self.db = self._open()
@@ -175,6 +177,7 @@ class RequestBudget:
             if w > wait:
                 wait, why = w, reason
         paused = self._state(db, "paused_until") - now
+        self._backoff_seen = self._state(db, "backoff")
         if paused > 0:
             hold(paused, "pause")
         for name, span in (("second", 1.0), ("minute", 60.0)):
@@ -256,6 +259,18 @@ class RequestBudget:
             else:
                 self._sleep(step)
 
+    def succeeded(self) -> None:
+        """A request went through: the next refusal pauses 2 s again, not the grown pause (Dhan refusing only
+        some requests shouldn't stall everything for a minute each time)."""
+        if self._backoff_seen <= 0:
+            return
+        self._backoff_seen = 0.0
+        try:
+            with self._lock, self._tx() as db:
+                db.execute("UPDATE state SET v = 0 WHERE k = 'backoff' AND v > 0")
+        except sqlite3.Error as exc:
+            log.debug("Dhan request budget: could not reset the pause: %s", exc)
+
     def refused(self, retry_after: float | None = None) -> float:
         """Dhan refused a request for its rate limit: pause every process. Returns the pause in seconds.
         A refusal while a pause is already on (a request sent before it started) doesn't lengthen it."""
@@ -315,6 +330,9 @@ class RequestBudget:
                 paused = max(0.0, self._state(db, "paused_until") - now)
                 last_ref = self._state(db, "last_refusal")
                 refused_hour = db.execute("SELECT COUNT(*) FROM refusals WHERE t > ?", (now - 3600,)).fetchone()[0]
+                refused_10m = db.execute("SELECT COUNT(*) FROM refusals WHERE t > ?", (now - 600,)).fetchone()[0]
+                sent_10m = db.execute("SELECT COALESCE(SUM(n), 0) FROM minutes WHERE m >= ?",
+                                      (int(now // 60) - 9,)).fetchone()[0]
                 days = [{"day": d, "requests": n, "background": bg, "refused": r} for d, n, bg, r in db.execute(
                     "SELECT d, n, bg, refused FROM days ORDER BY d DESC LIMIT 7")]
         except sqlite3.Error as exc:
@@ -334,6 +352,7 @@ class RequestBudget:
             "background_resume_at": _clock_text(now + bg_wait) if bg_wait > 0 else None,
             "paused_s": round(paused, 1),
             "refused_today": counts["day_refused"], "refused_hour": int(refused_hour),
+            "sent_10m": int(sent_10m), "refused_10m": min(int(refused_10m), int(sent_10m)),
             "last_refusal": _clock_text(last_ref) if last_ref else None,
             "waits": self.waits, "waited_s": round(self.waited_s, 1),
             "days": days, "file": FILE_NAME if self.path != ":memory:" else "memory (file unavailable)",

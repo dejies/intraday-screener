@@ -174,7 +174,7 @@ def fetch_company_info(client, store, stocks: pd.DataFrame, max_age_days: int = 
             if exc.is_auth:
                 raise
             log.warning("%s: company info failed: %s", sym, exc)
-            if remember_failures:
+            if remember_failures and not exc.is_rate_limit:   # refused: ask again next time
                 store.upsert_company_info("NSE_EQ", sid, sym, {})
         if i % 200 == 0 or i == len(todo):
             progress(f"  {i:,}/{len(todo):,} done ({errors} errors)")

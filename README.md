@@ -310,6 +310,7 @@ Every formula and threshold is explained in [technical_indicators_calculations.m
 | `Scanning every NSE stock needs the WebSocket feed` | don't combine `--universe nse` with `--feed rest` |
 | `HTTP 429` / `DH-904` / *Dhan request limit: requests refused or held back* | Dhan's rate limit. The app now waits for room and queues refused requests again, so nothing is lost; the header's **Dhan %** badge and Settings → *Dhan request limits* show which window is full. If the hour is often full, lower *Stocks in the full scan* (`DEEP_SCAN_MAX`) to 600 or 500, and don't run `history.py backfill` during market hours |
 | Header badge **Dhan paused N s** | Dhan refused a request, so every request (also `history.py`'s) pauses a few seconds; it clears by itself |
+| Banner *Dhan is refusing every request*, *Loading daily history 0/N* | the account's allowance at Dhan is used up although the app stays under the limits: requests made before this version counted them, or another program / computer on the same account (don't run the app on two computers at once). The app tries about once a minute and loads everything as soon as Dhan answers; if it's Dhan's daily limit, that's after Dhan's day resets |
 
 ## Stock universe and sectors (`watchlist.csv`)
 
@@ -507,12 +508,14 @@ lost. The app, `history.py`, `universe.py` and `backtest.py --fetch` all use the
   7,000/hour) and at most 35,000 a day (`REQUEST_BACKGROUND_DAY_MAX`). So the screener always keeps at least 2,000 an
   hour, and a backfill running at the same time slows down rather than starving the scan.
 - **A refusal pauses everyone.** If Dhan still refuses (another computer on the same account, a limit lower than
-  expected), every request in every process pauses for 2 s, then 4, 8, … up to 60 s (`REQUEST_PAUSE_MAX_SECONDS`),
-  honouring Dhan's `Retry-After`; after two quiet minutes it starts from 2 s again. The refused request is sent again
-  after the pause (up to 4 times).
+  expected), every request in every process pauses for 2 s. Each further refusal with no request getting through in
+  between doubles it, up to 60 s (`REQUEST_PAUSE_MAX_SECONDS`); as soon as a request goes through it's back to 2 s.
+  Dhan's `Retry-After` is honoured. The app's own refused requests go back in its queue at once (below);
+  `history.py`, `universe.py` and the backfill send a refused request again after the pause, up to 4 times.
 - **Nothing is lost.** A request that still fails for the rate limit goes back in the queue: a daily-history stock
   is next in line again, a full-scan stock is due again at once, an index retries in 15 s, a backfill series is
-  tried again at the end of the run. The error list shows **one** counted line (*Dhan request limit: …*) and at most
+  tried again at the end of the run. After one refused index request, the other indices wait for the next try instead
+  of collecting refusals too. The error list shows **one** counted line (*Dhan request limit: …*) and at most
   one *Data error* alert per 10 minutes, not one per stock.
 - **Fewer requests.** Index 1-min candles are fetched only while the market is open, plus once at start and once
   just after the close: before, they ran every minute around the clock (~15,000 a day, mostly at night).
