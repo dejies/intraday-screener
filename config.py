@@ -116,6 +116,31 @@ CANDLE_POLL_SECONDS = 60        # indicator refresh: one intraday-candle request
 CLOSED_MARKET_POLL_SECONDS = 300
 DATA_API_MAX_PER_SECOND = 4     # Dhan's FAQ: Data APIs allow 5 requests/sec - stay just below
 
+# --- Dhan request budget (screener/dhan_budget.py) ------------------------------
+# Dhan's Data API limits per account (Dhan support, Dec 2026). Over any of them Dhan refuses with HTTP 429
+# / DH-904. The app, history.py, universe.py and backtest.py count their requests in data/dhan_usage.sqlite
+# and wait for room instead of being refused; after a refusal they all pause together.
+DATA_API_LIMITS = {"second": 5, "minute": 1000, "hour": 10000, "day": 100000}
+REQUEST_BUDGET_FRACTION = 0.9       # use at most 90% of each limit (the rest covers clock drift, other tools)
+REQUEST_BACKGROUND_FRACTION = 0.7   # background work (the nightly backfill) only while each window is under 70%
+REQUEST_BACKGROUND_DAY_MAX = 35000  # ... and at most this many background requests per IST day (a trading day
+                                    # of the screener needs ~50,000-60,000 at 600 stocks in the full scan)
+REQUEST_PAUSE_MAX_SECONDS = 60      # after refusals the shared pause doubles from 2 s up to this
+
+# --- Nightly history backfill (screener/backfill.py) -----------------------------
+# While the app runs: every evening after a trading day, download the day's candles for every stock the
+# screener follows (plus NIFTY 50 and the sector indices) into data/market.sqlite, as `history.py backfill`
+# does. Incremental: a normal night is ~2 requests per stock (~45 min for ~3,200 stocks); the first run
+# fills BACKFILL_INTRADAY_DAYS of 5-min candles (a few hours, continued the next night if not finished).
+BACKFILL_ENABLED = True
+BACKFILL_START = "21:00"        # IST; a start missed while the app was off runs when it is up, until the stop
+BACKFILL_STOP = "08:00"         # IST; a run still going stops here (and continues the next night), so the
+                                # 09:00 daily load and the scan find Dhan's hourly limit unused
+BACKFILL_WORKERS = 2            # series downloaded at once (each waits ~1 s for Dhan's answer)
+BACKFILL_INTRADAY_DAYS = 365    # 5-min history kept (backtests, the chart, RVOL baselines)
+BACKFILL_DAILY_DAYS = 1825      # daily history kept (5 years)
+BACKFILL_INTERVALS = (5,)       # intraday candle sizes downloaded
+
 # --- Candles / indicators -----------------------------------------------------
 CANDLE_INTERVAL_MIN = 5         # Dhan supports 1, 5, 15, 25, 60
 WARMUP_CALENDAR_DAYS = 35       # 5-min history: indicator warm-up + Day RVOL baseline (20 sessions + holidays)
@@ -375,6 +400,7 @@ ALERT_RULES = {
     "auth": {"enabled": True, "severity": "CRITICAL"},
     "token": {"enabled": True},          # access-token renewal: renewed -> LOW; failed / expired -> CRITICAL
     "stocklist": {"enabled": True},      # daily stock-list update: changes applied -> LOW; failed / refused -> MEDIUM
+    "backfill": {"enabled": True},       # nightly history backfill: done -> LOW; failed / incomplete -> MEDIUM
     "refresh": {"enabled": True, "after_seconds": 120},   # 5-min indicator refresh stuck -> CRITICAL; moving -> LOW
     "sleep": {"enabled": True, "severity": "HIGH"},       # the computer slept / froze during market hours
 }

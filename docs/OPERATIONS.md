@@ -26,12 +26,13 @@ For development, `pip install -e ".[test]"` also installs the commands `screener
 | When (IST) | What | Command |
 |---|---|---|
 | Before 08:45 | Only after a day or more with the app stopped: new access token if it expired (the app renews it otherwise; `manage.py check` shows the expiry) | edit `.env` |
-| 08:30 (all-NSE mode) | Daily candles for every stock | `history.py backfill --universe nse --daily-only` |
+| 08:30 (all-NSE mode) | Daily candles for every stock, only if the app was off overnight (the nightly backfill did it otherwise) | `history.py backfill --universe nse --daily-only` |
 | 08:45–09:10 | Check, then start; plug the Mac in and keep the lid open | `scripts/start.sh` |
 | 09:15–15:30 | Watch; the 🔔 badge and CRITICAL toasts flag problems | dashboard |
 | After 15:30 | Review alerts and the **Breakout watch** tab (today's signals, what followed, the hit rate); back up; stop with Ctrl+C | `history.py alerts --days 1`, `scripts/backup.sh` |
 | 05:00–09:15, 15:30–23:00 | The **Announcements** window checks NSE's corporate filings every 15 min (only while the app runs); new bullish / bearish ones beep and open it | dashboard (**N**) |
 | 08:00 | The app updates `watchlist.csv` (new listings, delistings, series changes) and switches to it; if it wasn't running, at the next start | automatic (Settings → Stock list) |
+| 21:00–08:00 | After a trading day the app downloads the day's candles for every stock it follows into `data/market.sqlite` (about an hour; a first run about 3 hours). Still going at 08:00, it stops and continues the next night; a missed 21:00 runs when the app is next up inside the window. Only while the app runs | automatic (Settings → *Dhan request limits and history backfill*: Run now / Stop) |
 | December | Add next year's NSE holidays | edit `nse_holidays.csv` (§5) |
 
 On an NSE holiday the header shows **NSE holiday: …**, the banner says the market is closed, polling
@@ -120,6 +121,9 @@ schema upgrades itself if the backup is from an older version.
 | Live feed disconnects | reconnects with backoff (1 s → 30 s); CRITICAL alert after 10 s, LOW when back | nothing, unless it keeps failing: check the network and `manage.py check` |
 | Feed connected but silent while open | DATA STALE + CRITICAL after 10 s; **forced reconnect** after 60 s (`FEED_RECONNECT_STALE_SECONDS`), at most once a minute | if it repeats, restart; check Dhan's status |
 | REST price / candle calls fail | the loop keeps running; one MEDIUM *Data error* alert counts the repeats; stale prices go CRITICAL | check network / rate limits; errors panel lists the details |
+| Dhan refuses requests (HTTP 429 / `DH-904`, rate limit) | every process pauses together (2 s, doubling to 60 s); the refused request is sent again after the pause, and if it still fails it goes back in the queue (nothing is skipped); one counted *Dhan request limit* line in the errors panel and one MEDIUM *Data error* alert per 10 min; header badge **Dhan paused** / amber | nothing for a few refusals. Many a day: Settings → *Dhan request limits* shows which window fills; lower *Stocks in the full scan* to 600 or 500; don't run `history.py` or `universe.py` by hand in market hours; check no other computer uses the same Dhan account |
+| A Dhan window is full (the hour, usually) | requests wait for room instead of being refused; banner *Dhan's hourly request limit is nearly used*; the 5-min scan falls behind until the hour frees up | lower `DEEP_SCAN_MAX` (12 requests an hour per stock in the full scan) |
+| Nightly backfill *incomplete* (MEDIUM) | retried every 15 min, up to 3 times a night; what it fetched is kept | Settings → History backfill shows why (credentials, rate limit, network); **Run now**, or `history.py backfill` |
 | The Mac slept (idle, or the lid closed) | everything pauses; on wake: HIGH **Computer asleep** alert with the times, banner, immediate feed reconnect, the full scan catches up (most active stocks first) | keep the lid open and the Mac on power during market hours; `PREVENT_SLEEP` (on by default) stops idle sleep |
 | 5-min refresh stuck (network, DNS, Dhan) | each request gives up after 30 s; CRITICAL **Indicator refresh** alert after 2 min without progress (`ALERT_RULES.refresh.after_seconds`), INDICATORS BEHIND badge, LOW alert when it moves again | check the network; `manage.py check`; the errors panel |
 | App crashed or stopped mid-day | on restart: candles from SQLite, today's alerts, acknowledgements and candidates restored; nothing re-fires (unique keys) | `scripts/start.sh` |
