@@ -11,6 +11,7 @@ import threading
 import time as _time
 from collections import Counter, deque
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -33,6 +34,9 @@ from .watch import BreakoutWatch, summarise as watch_summary
 log = logging.getLogger(__name__)
 
 PRE_OPEN, MARKET_OPEN, MARKET_CLOSE = time(9, 0), time(9, 15), time(15, 30)
+CHART_MAX_WAIT_SECONDS = 10     # a chart waits at most this long for room in Dhan's request limit, then retries
+RATE_LIMIT_MSG = ("Dhan request limit: requests refused or held back for Dhan's rate limit; "
+                  "they are queued again and retried automatically")
 SERIES_NOTES = {
     "BE": "trade-for-trade, delivery only", "BZ": "trade-for-trade, delivery only",
     "SM": "SME platform", "ST": "SME, trade-for-trade", "SZ": "SME, trade-for-trade",
@@ -728,6 +732,11 @@ class ScreenerEngine:
         self.config_id, config_text = strategy_config_json(cfg)
         self.errors: deque[dict] = deque(maxlen=30)
         self.auth_error: str | None = None
+        self._rl_count = 0                      # rate-limited requests since the last summary line
+        self._rl_logged: float | None = None    # monotonic time of that line (one a minute)
+        self._index_prev_retry: set[str] = set()   # index previous closes to fetch again (refused)
+        self.usage_status = None                # set by app.py in live mode: RequestBudget.status
+        self._usage_cache: tuple[float, dict | None] = (0.0, None)
         self._pool: ThreadPoolExecutor | None = None   # parallel Dhan requests (see _parallel)
         self.bench = {"name": cfg.BENCHMARK["name"], "ltp": None, "prev_close": None,
                       "chg_pct": None, "source": None, "enabled": True}
@@ -745,6 +754,8 @@ class ScreenerEngine:
 
     # ---------------------------------------------------------------- errors
     def _error(self, msg: str, exc: Exception | None = None) -> None:
+        if exc is not None and getattr(exc, "is_rate_limit", False):
+            return self._rate_limited(msg)
         if exc is not None and getattr(exc, "is_auth", False):
             self.auth_error = str(exc)
         log.warning(msg)
@@ -763,6 +774,50 @@ class ScreenerEngine:
                     self._data_error_alert(msg)
             except Exception as err:            # an alert must never break error handling
                 log.warning("Could not raise an alert for an error: %s", err)
+
+    def _rate_limited(self, msg: str) -> None:
+        """A request Dhan refused for its rate limit (or the request budget gave up waiting). The caller
+        queues it again; this keeps one counted line in the error list, one log line and at most one
+        data-error alert a minute, instead of one per stock."""
+        now = self.client.now()
+        mono = _time.monotonic()
+        with self.lock:
+            self._rl_count += 1
+            entry = next((e for e in self.errors if e.get("kind") == "rate_limit"), None)
+            if entry is None:
+                entry = {"time": "", "message": RATE_LIMIT_MSG, "count": 0, "kind": "rate_limit"}
+                self.errors.appendleft(entry)
+            entry["count"] += 1
+            entry["time"] = now.strftime("%H:%M:%S")
+            entry["latest"] = msg[:200]
+            due = self._rl_logged is None or mono - self._rl_logged >= 60
+            if due:
+                n, self._rl_count, self._rl_logged = self._rl_count, 0, mono
+        if not due:
+            return
+        log.warning("%s (%d in the last minute; latest: %s)", RATE_LIMIT_MSG, n, msg)
+        if getattr(self, "alerts", None) is not None:
+            try:
+                self._data_error_alert(f"Dhan request limit: {n} request(s) refused or held back, queued again "
+                                       f"(latest: {msg})")
+            except Exception as err:            # an alert must never break error handling
+                log.warning("Could not raise an alert for an error: %s", err)
+
+    def _usage(self) -> dict | None:
+        """The shared Dhan request budget (data/dhan_usage.sqlite), read at most every 2 s."""
+        fn = getattr(self, "usage_status", None)
+        if fn is None:
+            return None
+        at, value = self._usage_cache
+        if _time.monotonic() - at < 2.0:
+            return value
+        try:
+            value = fn()
+        except Exception as exc:
+            log.warning("Request budget status failed: %s", exc)
+            value = None
+        self._usage_cache = (_time.monotonic(), value)
+        return value
 
     def _token_status(self) -> dict | None:
         fn = getattr(self, "token_status", None)
@@ -942,9 +997,14 @@ class ScreenerEngine:
             self._daily_for = session_day
 
     # --------------------------------------------------------------- indices
-    def load_index_prev_closes(self, session_day: date) -> None:
+    def load_index_prev_closes(self, session_day: date, only: set[str] | None = None) -> None:
+        """Previous closes of NIFTY 50 and the sector indices. One refused for Dhan's rate limit is kept in
+        _index_prev_retry and fetched again later (`only`)."""
         start = session_day - timedelta(days=15)
         for sid, name in self.indices.items():
+            if only is not None and sid not in only:
+                continue
+            self._index_prev_retry.discard(sid)
             try:
                 d = self.client.daily_candles(sid, start, session_day, "IDX_I", "INDEX")
                 hist = d[d.index.normalize() < pd.Timestamp(session_day)] if d is not None and not d.empty else d
@@ -952,6 +1012,8 @@ class ScreenerEngine:
                     with self.lock:
                         self.index_prev_close[sid] = float(hist["close"].iloc[-1])
             except Exception as exc:
+                if getattr(exc, "is_rate_limit", False):
+                    self._index_prev_retry.add(sid)
                 self._error(f"Index {name}: daily candles failed: {exc}", exc)
 
     def _workers(self) -> int:
@@ -971,10 +1033,28 @@ class ScreenerEngine:
             self._pool = ThreadPoolExecutor(max_workers=n, thread_name_prefix="dhan-fetch")
         return [f.result() for f in [self._pool.submit(job) for job in jobs]]
 
+    def index_bars_due(self, now: datetime) -> bool:
+        """Index 1-min candles are fetched once at start (the last session's lines), every
+        INDEX_BARS_REFRESH_SECONDS while the market is open, and once more just after the close for the
+        session's final candles; not at night, on weekends or on holidays (~15,000 requests a day saved)."""
+        last = self._index_bars_at
+        if last is None:
+            return True
+        if (now - last).total_seconds() < self.cfg.INDEX_BARS_REFRESH_SECONDS:
+            return False
+        if market_phase(now) == "open":
+            return True
+        times = get_calendar().session_times(now.date())
+        if times is None:
+            return False
+        close = datetime.combine(now.date(), times[1]) + timedelta(seconds=getattr(self.cfg, "DEEP_SETTLE_SECONDS", 5))
+        return last < close <= now
+
     def refresh_index_bars(self, now: datetime) -> None:
         """Today's 1-min candles for NIFTY 50 and the sector indices (one request each, cached, in parallel)."""
         day = self.session_day or expected_session_day(now) or now.date()
         start = datetime.combine(day, PRE_OPEN)
+        refused = []
 
         def one(sid, name):
             try:
@@ -982,13 +1062,17 @@ class ScreenerEngine:
                 if df is not None and not df.empty:
                     return sid, (df.index.to_numpy(), df["close"].to_numpy(dtype=float))
             except Exception as exc:
+                if getattr(exc, "is_rate_limit", False):
+                    refused.append(sid)
                 self._error(f"Index {name}: 1-min candles failed: {exc}", exc)
             return sid, None
         got = {sid: v for sid, v in self._parallel([lambda s=sid, n=name: one(s, n) for sid, name in self.indices.items()])
                if v is not None}
         with self.lock:
             self.index_bars.update(got)
-            self._index_bars_at = now
+            # refused for Dhan's rate limit: try again in ~15 s instead of a full refresh interval
+            self._index_bars_at = now if not refused else now - timedelta(
+                seconds=max(0, self.cfg.INDEX_BARS_REFRESH_SECONDS - 15))
 
     def _series_for(self, sym: str) -> list[tuple]:
         out = []
@@ -1264,7 +1348,8 @@ class ScreenerEngine:
         if session_day != self._daily_for:
             self._load_daily(session_day)
         self.session_day = session_day
-        self.refresh_index_bars(now)
+        if self.index_bars_due(now):
+            self.refresh_index_bars(now)
         self._save_snapshots(fresh, session_day)
         restored = self._restore_session(session_day)
         with self.lock:
@@ -1416,6 +1501,7 @@ class ScreenerEngine:
 
     # --------------------------------------------------------------- snapshot
     def snapshot(self, alerts_since: int | None = None) -> dict:
+        usage = self._usage()                   # before the lock: it reads data/dhan_usage.sqlite
         with self.lock:
             now = self.client.now()
             key = lambda r: (r.get("rank") or 999, -r["score"])   # noqa: E731
@@ -1441,6 +1527,7 @@ class ScreenerEngine:
                 "calendar": get_calendar().coverage(now.date()),
                 "session_day": self.session_day,
                 "token": self._token_status(),
+                "dhan_usage": usage,
                 "news": self._news_status(),
                 "announce": self._announce_status(),
                 "watch": self.watch.brief(),
@@ -1592,7 +1679,11 @@ class ScreenerEngine:
             back = max(back, int(cfg.WARMUP_CALENDAR_DAYS))   # the "usual volume" line needs RVOL_LOOKBACK_SESSIONS past sessions
             base = 1 if interval == 1 else 5
             start = datetime.combine(day - timedelta(days=back), PRE_OPEN)
-            df = self.client.intraday_candles(sid, start, now, base)
+            inner = getattr(self.client, "inner", self.client)
+            # someone is waiting for this chart: if Dhan's limit has no room soon, fail and let the page retry
+            limit = inner.wait_limit(CHART_MAX_WAIT_SECONDS) if hasattr(inner, "wait_limit") else nullcontext()
+            with limit:
+                df = self.client.intraday_candles(sid, start, now, base)
         if df is None or df.empty:
             return {"symbol": sym, "interval": interval, "candles": [], "series": {}, "levels": {}, "sessions": [],
                     **chart_timing(now, interval, cfg.DEEP_SETTLE_SECONDS, speed)}

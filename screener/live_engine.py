@@ -300,9 +300,13 @@ class LiveScreenerEngine(ScreenerEngine):
         if day != self._daily_for:
             self._start_daily(day)
         done = 0
-        if self._index_bars_at is None or (now - self._index_bars_at).total_seconds() >= cfg.INDEX_BARS_REFRESH_SECONDS:
+        if self.index_bars_due(now):                   # while open (+ once at start and after the close)
             self.refresh_index_bars(now)               # NIFTY 50 + sector indices, today's 1-min candles
             done += len(self.indices)
+        if self._index_prev_retry:                     # an index previous close refused for the rate limit
+            retry = set(self._index_prev_retry)
+            self.load_index_prev_closes(day, only=retry)
+            done += len(retry)
         start = day - timedelta(days=cfg.DAILY_HISTORY_DAYS)
         warm_start = datetime.combine((now - timedelta(days=cfg.WARMUP_CALENDAR_DAYS)).date(), PRE_OPEN)
         session = expected_session_day(now) or day
@@ -340,6 +344,10 @@ class LiveScreenerEngine(ScreenerEngine):
             return "ok"
         except Exception as exc:
             self._error(f"{sym}: daily candles failed: {exc}", exc)
+            if getattr(exc, "is_rate_limit", False):
+                with self.lock:
+                    self.daily_pending.insert(0, sym)      # refused for Dhan's rate limit: next in line again
+                return "rate_limit"
             if getattr(exc, "is_auth", False):
                 with self.lock:
                     self.daily_pending.insert(0, sym)      # retried once the credentials work again
@@ -366,6 +374,11 @@ class LiveScreenerEngine(ScreenerEngine):
             return "ok"
         except Exception as exc:
             self._error(f"{sym}: intraday candles failed: {exc}", exc)
+            if getattr(exc, "is_rate_limit", False):
+                with self.lock:
+                    if self.deep_at.get(sym) == now:       # refused for Dhan's rate limit: due again at once
+                        self.deep_at.pop(sym, None)
+                return "rate_limit"
             return "auth" if getattr(exc, "is_auth", False) else "error"
 
     def _order_daily_pending(self) -> None:

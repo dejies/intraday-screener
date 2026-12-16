@@ -51,6 +51,7 @@ KINDS = {
     "auth": ("Credentials", "system"),
     "token": ("Access token", "system"),
     "stocklist": ("Stock list", "system"),
+    "backfill": ("History backfill", "system"),
     "refresh": ("Indicator refresh", "system"),
     "sleep": ("Computer asleep", "system"),
 }

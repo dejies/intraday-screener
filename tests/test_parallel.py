@@ -118,7 +118,7 @@ def test_backfill_downloads_several_series_at_once(cfg, tmp_path, monkeypatch, c
             return super().daily_candles(*a, **k)
 
     def run(workers, db):
-        monkeypatch.setattr(history, "_dhan", lambda: SlowDemo(symbols, speed=1, benchmark=cfg.BENCHMARK))
+        monkeypatch.setattr(history, "_dhan", lambda **kw: SlowDemo(symbols, speed=1, benchmark=cfg.BENCHMARK))
         args = SimpleNamespace(db=str(db), days=30, universe="watchlist", symbols=symbols, watchlist=None,
                                no_benchmark=True, no_sector_indices=True, daily_days=60, daily_only=True,
                                interval=[5], workers=workers)

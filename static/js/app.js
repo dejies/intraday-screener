@@ -952,7 +952,7 @@
       const res = await fetch(`/api/chart/${encodeURIComponent(sym)}?interval=${ivl}`, { cache: "no-store" });
       const data = await res.json();
       if (seq !== DETAIL.seq || sym !== DETAIL.sym || ivl !== DETAIL.interval) return;   // a newer request or another stock
-      if (!res.ok) throw new Error(data.error || res.statusText);
+      if (!res.ok) { const e = new Error(data.error || res.statusText); e.retryIn = data.retry_in; throw e; }
       DETAIL.chart = data;
       const box = $("chartBox");
       if (box) {
@@ -963,7 +963,7 @@
     } catch (err) {
       if (seq !== DETAIL.seq) return;
       const box = $("chartBox"); if (box && !DETAIL.chart) box.innerHTML = `<p class="muted">${esc(err.message || "Chart unavailable.")}</p>`;
-      scheduleChart(60);                                                                     // try again in a minute
+      scheduleChart(err.retryIn || 60);                       // Dhan's limit busy: soon; other errors: in a minute
     }
   }
   // The header (price, change, company) only; the chart below reloads on its own schedule.
@@ -1049,6 +1049,22 @@
     el.title = `Dhan access token valid until ${tk.expires_label || "unknown"} IST. ${plan}${last}`;
   }
 
+  // Dhan request budget (data/dhan_usage.sqlite, shared with history.py): the busiest window, as a share of its cap.
+  function renderUsage(u) {
+    const el = $("usage");
+    el.hidden = !u || !u.available;
+    if (el.hidden) return;
+    const n = (x) => Number(x || 0).toLocaleString("en-IN");
+    const busy = u.holding && u.holding !== "second";
+    el.className = `badge ${u.paused_s > 0 ? "err" : busy || u.refused_hour || u.pct >= 80 ? "warn" : ""}`;
+    el.textContent = u.paused_s > 0 ? `Dhan paused ${Math.ceil(u.paused_s)} s` : busy ? `Dhan limit: waiting (${u.holding})` : `Dhan ${Math.round(u.pct)}%`;
+    el.title = `Dhan Data API requests (shared with history.py and the nightly backfill): ${n(u.used.minute)}/${n(u.caps.minute)} this minute, `
+      + `${n(u.used.hour)}/${n(u.caps.hour)} this hour, ${n(u.used.day)}/${n(u.caps.day)} today (${Math.round(u.fraction * 100)}% of Dhan's limits). `
+      + (busy ? `Requests wait for room until about ${u.resume_at}. ` : "")
+      + (u.refused_today ? `Refused by Dhan today: ${n(u.refused_today)}${u.last_refusal ? `, last at ${u.last_refusal}` : ""}. ` : "No refusals today. ")
+      + "Click for details (Settings).";
+  }
+
   function renderAll(s) {
     if (s.config) CFG = s.config;
     if (s.strategy_meta) META = s.strategy_meta;
@@ -1089,12 +1105,19 @@
       $("universeInfo").textContent = `Watchlist: ${num(s.counts.rows, 0)} stocks`;
     }
     renderToken(s.token);
+    renderUsage(s.dhan_usage);
+    const u = s.dhan_usage;
+    const limitWait = u && u.available && u.holding && u.holding !== "second" && u.wait_s >= 20 ? u : null;
 
     let banner = "", cls = "banner";
     const tk = s.token;
     if (s.auth_error) { banner = `Dhan rejected the credentials: ${s.auth_error}. Generate a new access token (web.dhan.co → My Profile → Access DhanHQ APIs) and put it in .env${tk ? ": the running app loads it within a minute" : ", then restart"}.`; cls += " error"; }
     else if (tk && tk.state === "expired") { banner = `The Dhan access token expired (${tk.expires_label} IST) and can't be renewed. Generate a new one on web.dhan.co and put it in .env: the running app loads it within a minute.`; cls += " error"; }
     else if (tk && tk.state === "failing") { banner = `Access-token renewal failed: ${tk.last ? tk.last.message : "unknown error"}. Retrying every few minutes; the current token is valid until ${tk.expires_label} IST.`; cls += " error"; }
+    else if (limitWait) { banner = limitWait.holding === "pause"
+        ? `Dhan refused requests for its rate limit, so every Dhan data request is paused until about ${limitWait.resume_at} IST. Refused requests are queued again; indicators catch up after the pause.`
+        : `Dhan's ${{ minute: "per-minute", hour: "hourly", day: "daily" }[limitWait.holding] || limitWait.holding} request limit is nearly used (${limitWait.used[limitWait.holding].toLocaleString("en-IN")} of ${limitWait.caps[limitWait.holding].toLocaleString("en-IN")}): requests wait until about ${limitWait.resume_at} IST instead of being refused, so indicators may be behind. Fewer stocks in the full scan (Settings) need fewer requests.`;
+      cls += " error"; }
     else if (h && h.stalled_since) { banner = `The 5-min indicator refresh has made no progress since ${h.stalled_since}: the strategy tabs, scores and breakouts are behind the market. Usually the network or Dhan; it resumes by itself.`; cls += " error"; }
     else if (s.pause) { banner = `The computer was asleep (or the app was frozen) from ${s.pause.from} to ${s.pause.to}: prices, candles and alerts paused and are catching up, so anything from that window may show up late. Keep the Mac awake and the lid open during market hours.`; cls += " error"; }
     else if (s.data_state === "stale") { banner = `No price updates for over ${s.config.stale_seconds} seconds while the market is open: prices on screen may be out of date.`; cls += " error"; }
