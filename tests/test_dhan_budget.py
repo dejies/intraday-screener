@@ -265,3 +265,33 @@ def test_background_client_uses_the_background_share(tmp_path):
     with c.wait_limit(1):
         with pytest.raises(DhanError, match="background share"):
             c._post("/charts/historical", {}, c._data_limiter)
+
+
+def test_a_request_that_goes_through_shrinks_the_pause_again(tmp_path):
+    """16-Dec-2026: Dhan refused some requests; the pause grew to 48 s and stayed there, so the daily load
+    (0 of 3,237) never got going. A success between refusals now brings it back to 2 s."""
+    ft = FakeTime(ist(2026, 12, 16, 13, 30, 0.0))
+    b = budget(tmp_path, ft)
+    for _ in range(4):                                                     # nothing gets through: it grows
+        b.acquire()
+        b.refused()
+    assert b._state(b.db, "backoff") == 16
+    b.acquire()                                                            # one goes through ...
+    b.succeeded()
+    b.acquire()
+    assert 1.6 <= b.refused() <= 2.4                                       # ... so the next pause is short
+    st = b.status()
+    assert st["refused_10m"] == 5 and st["sent_10m"] == 6
+
+
+def test_the_apps_client_gives_up_after_one_refusal(tmp_path):
+    ft = FakeTime(ist(2026, 12, 16, 13, 30, 0.0))
+    b = budget(tmp_path, ft)
+    c, sent = client_with(b, [Resp(429, REFUSED) for _ in range(5)])
+    c.rate_retries = 0                                                     # app.py: its callers queue it again
+    with pytest.raises(DhanError) as e:
+        c._post("/charts/historical", {}, c._data_limiter)
+    assert e.value.is_rate_limit and len(sent) == 1 and ft.slept == []    # no minutes-long wait in the worker
+    c2, sent2 = client_with(b, [Resp(200, {"ok": True})])
+    c2._post("/charts/historical", {}, c2._data_limiter)                   # waits out the pause, then sends
+    assert b._state(b.db, "backoff") == 0

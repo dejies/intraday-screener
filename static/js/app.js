@@ -1061,7 +1061,7 @@
     el.title = `Dhan Data API requests (shared with history.py and the nightly backfill): ${n(u.used.minute)}/${n(u.caps.minute)} this minute, `
       + `${n(u.used.hour)}/${n(u.caps.hour)} this hour, ${n(u.used.day)}/${n(u.caps.day)} today (${Math.round(u.fraction * 100)}% of Dhan's limits). `
       + (busy ? `Requests wait for room until about ${u.resume_at}. ` : "")
-      + (u.refused_today ? `Refused by Dhan today: ${n(u.refused_today)}${u.last_refusal ? `, last at ${u.last_refusal}` : ""}. ` : "No refusals today. ")
+      + (u.refused_today ? `Refused by Dhan today: ${n(u.refused_today)}${u.last_refusal ? `, last at ${u.last_refusal}` : ""}; last 10 min: ${n(u.refused_10m)} of ${n(u.sent_10m)} refused. ` : "No refusals today. ")
       + "Click for details (Settings).";
   }
 
@@ -1114,8 +1114,10 @@
     if (s.auth_error) { banner = `Dhan rejected the credentials: ${s.auth_error}. Generate a new access token (web.dhan.co → My Profile → Access DhanHQ APIs) and put it in .env${tk ? ": the running app loads it within a minute" : ", then restart"}.`; cls += " error"; }
     else if (tk && tk.state === "expired") { banner = `The Dhan access token expired (${tk.expires_label} IST) and can't be renewed. Generate a new one on web.dhan.co and put it in .env: the running app loads it within a minute.`; cls += " error"; }
     else if (tk && tk.state === "failing") { banner = `Access-token renewal failed: ${tk.last ? tk.last.message : "unknown error"}. Retrying every few minutes; the current token is valid until ${tk.expires_label} IST.`; cls += " error"; }
-    else if (limitWait) { banner = limitWait.holding === "pause"
-        ? `Dhan refused requests for its rate limit, so every Dhan data request is paused until about ${limitWait.resume_at} IST. Refused requests are queued again; indicators catch up after the pause.`
+    else if (limitWait) { const all = limitWait.sent_10m >= 3 && limitWait.refused_10m >= 0.9 * limitWait.sent_10m;
+      banner = limitWait.holding === "pause"
+        ? (all ? `Dhan is refusing every request (${limitWait.refused_10m.toLocaleString("en-IN")} of ${limitWait.sent_10m.toLocaleString("en-IN")} in the last 10 min), although this app stays under Dhan's limits: the account's allowance at Dhan is used up (by earlier requests, or another program on the same account). History and indicators wait; the app tries again about once a minute and catches up as soon as Dhan answers.`
+          : `Dhan refused ${limitWait.refused_10m.toLocaleString("en-IN")} of ${limitWait.sent_10m.toLocaleString("en-IN")} requests in the last 10 min, so every Dhan data request is paused until about ${limitWait.resume_at} IST. Refused requests are queued again; indicators catch up after the pause.`)
         : `Dhan's ${{ minute: "per-minute", hour: "hourly", day: "daily" }[limitWait.holding] || limitWait.holding} request limit is nearly used (${limitWait.used[limitWait.holding].toLocaleString("en-IN")} of ${limitWait.caps[limitWait.holding].toLocaleString("en-IN")}): requests wait until about ${limitWait.resume_at} IST instead of being refused, so indicators may be behind. Fewer stocks in the full scan (Settings) need fewer requests.`;
       cls += " error"; }
     else if (h && h.stalled_since) { banner = `The 5-min indicator refresh has made no progress since ${h.stalled_since}: the strategy tabs, scores and breakouts are behind the market. Usually the network or Dhan; it resumes by itself.`; cls += " error"; }

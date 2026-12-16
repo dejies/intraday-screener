@@ -210,7 +210,7 @@
         (${esc(u.file)}) and wait for room instead of being refused. After a refusal every request pauses (2 s, doubling up to the maximum).${hold}</p>
         <table class="usage"><tr><th>Window</th><th>Used</th><th>App cap</th><th>Background cap</th><th>Dhan limit</th><th></th></tr>
         ${row("second", "This second")}${row("minute", "Last minute")}${row("hour", "Last hour")}${row("day", "Today (IST)")}</table>
-        <p class="muted">Background today: ${n(u.background_today)} of ${n(u.background_day_max)} · refused by Dhan: ${n(u.refused_today)} today, ${n(u.refused_hour)} in the last hour${u.last_refusal ? ` (last ${esc(u.last_refusal)})` : ""}
+        <p class="muted">Background today: ${n(u.background_today)} of ${n(u.background_day_max)} · refused by Dhan: ${n(u.refused_10m)} of ${n(u.sent_10m)} sent in the last 10 min, ${n(u.refused_hour)} in the last hour, ${n(u.refused_today)} today${u.last_refusal ? ` (last ${esc(u.last_refusal)})` : ""}
         ${u.paused_s > 0 ? ` · <span class="down">paused ${Math.ceil(u.paused_s)} s</span>` : ""}${u.waits ? ` · this app waited ${n(u.waits)} times (${n(Math.round(u.waited_s))} s)` : ""}${days ? `<br>Last days: ${days}` : ""}</p>`;
     } else if (u) {
       usage = `<p><strong>Dhan request limits.</strong> <span class="muted">${esc(u.reason || "unavailable")}</span></p>`;

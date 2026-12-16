@@ -1001,8 +1001,12 @@ class ScreenerEngine:
         """Previous closes of NIFTY 50 and the sector indices. One refused for Dhan's rate limit is kept in
         _index_prev_retry and fetched again later (`only`)."""
         start = session_day - timedelta(days=15)
+        refused = False
         for sid, name in self.indices.items():
             if only is not None and sid not in only:
+                continue
+            if refused:                          # Dhan is refusing: don't queue up more refusals, later
+                self._index_prev_retry.add(sid)
                 continue
             self._index_prev_retry.discard(sid)
             try:
@@ -1014,6 +1018,7 @@ class ScreenerEngine:
             except Exception as exc:
                 if getattr(exc, "is_rate_limit", False):
                     self._index_prev_retry.add(sid)
+                    refused = True
                 self._error(f"Index {name}: daily candles failed: {exc}", exc)
 
     def _workers(self) -> int:
@@ -1057,6 +1062,8 @@ class ScreenerEngine:
         refused = []
 
         def one(sid, name):
+            if refused:                          # one refused already: the rest wait for the next try (15 s)
+                return sid, None
             try:
                 df = self.client.intraday_candles(sid, start, now, 1, "IDX_I", "INDEX")
                 if df is not None and not df.empty:

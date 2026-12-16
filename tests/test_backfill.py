@@ -339,3 +339,21 @@ def test_backfill_api(cfg, tmp_path):
     assert cl.get("/api/state").json()["dhan_usage"]["caps"]["minute"] == 900
     cl.post("/api/settings", json={"changes": {"REQUEST_BUDGET_FRACTION": 0.8}})
     assert b.caps()["hour"] == 8000                                            # applied to the budget at once
+
+
+def test_one_refused_index_request_stops_the_rest_of_the_batch(cfg):
+    eng, clock = live(cfg)
+    calls = []
+
+    def refuse(*a, **k):
+        calls.append(a[0])
+        raise refused()
+    eng.client.intraday_candles = refuse
+    eng._workers = lambda: 1
+    eng.refresh_index_bars(clock["t"])
+    assert len(calls) == 1 and len(eng.indices) > 1                        # not 11 refusals in a row
+    assert (clock["t"] - eng._index_bars_at).total_seconds() >= cfg.INDEX_BARS_REFRESH_SECONDS - 15 - 1
+    eng.client.daily_candles = refuse
+    calls.clear()
+    eng.load_index_prev_closes(clock["t"].date())
+    assert len(calls) == 1 and eng._index_prev_retry == set(eng.indices)   # all of them tried again later

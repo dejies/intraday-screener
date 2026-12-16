@@ -73,7 +73,7 @@ def make_client(args, cfg, symbols):
             inner = DhanClient(cfg.DHAN_CLIENT_ID, cfg.DHAN_ACCESS_TOKEN,
                                data_per_second=cfg.DATA_API_MAX_PER_SECOND, cache_dir=cfg.DATA_DIR,
                                deadline=getattr(cfg, "API_REQUEST_DEADLINE_SECONDS", 30),
-                               budget=dhan_budget.shared(cfg))
+                               budget=dhan_budget.shared(cfg), rate_retries=0)   # refused: queued again
         except ValueError as exc:
             sys.exit(f"{exc}\nOr run with --demo to try the dashboard on simulated data.")
         db_path = args.db
