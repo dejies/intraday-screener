@@ -474,3 +474,48 @@ def test_chart_draws_stored_candles_when_dhan_has_no_room(cfg):
     busy = DhanError("/charts/intraday: not sent: Dhan's request limit is busy (900 of 900 this minute; "
                      "room again in 20 s)", "BUDGET_WAIT")
     assert rate_limit_reason(busy) == "Dhan's request limit is busy (900 of 900 this minute; room again in 20 s)"
+
+
+def test_charts_need_candles_only_up_to_the_last_sessions_end():
+    from screener.engine import candles_final_to
+    wed_end = at(WED, "16:05")                                             # 15:30 close + 35 min
+    assert candles_final_to(at(WED, "11:00")) == at(WED, "11:00")           # open: up to now
+    assert candles_final_to(at(WED, "15:50")) == at(WED, "15:50")           # just after the close: still now
+    assert candles_final_to(at(WED, "20:00")) == wed_end                    # the evening
+    assert candles_final_to(at(WED, "08:00", 1)) == wed_end                 # the next morning, before the open
+    assert candles_final_to(at(WED, "09:10", 1)) == wed_end                 # pre-open: no candles yet
+    assert candles_final_to(at(WED, "09:16", 1)) == at(WED, "09:16", 1)
+    assert candles_final_to(at(WED, "12:00", 3)) == at(WED, "16:05", 2)     # Saturday: Friday's end
+
+
+def test_a_chart_opened_after_the_close_asks_dhan_once_then_uses_the_database(cfg):
+    from tests.test_parallel import live_engine
+    eng, clock = live_engine(cfg, n_extra=2, at=dtime(20, 0))
+    sym = next(iter(eng.ids))
+    calls, real = [], eng.client.inner.intraday_candles
+    eng.client.inner.intraday_candles = lambda *a, **k: calls.append(a) or real(*a, **k)
+
+    def chart():
+        eng._chart_cache.clear()
+        return eng.chart_data(sym, 5)
+    first = chart()
+    assert first["candles"] and len(calls) == 1                            # the day's final candles, once
+    clock["t"] += timedelta(minutes=40)
+    again = chart()
+    assert len(calls) == 1 and again["candles"] == first["candles"]        # then from the database
+    clock["t"] = at(datetime.combine(clock["t"].date(), dtime()), "08:30", 1)
+    chart()
+    assert len(calls) == 1                                                 # the next morning too
+
+
+def test_a_chart_during_the_session_still_gets_the_newest_candles(cfg):
+    from tests.test_parallel import live_engine
+    eng, clock = live_engine(cfg, n_extra=2, at=dtime(10, 30))
+    sym = next(iter(eng.ids))
+    calls, real = [], eng.client.inner.intraday_candles
+    eng.client.inner.intraday_candles = lambda *a, **k: calls.append(a) or real(*a, **k)
+    eng.chart_data(sym, 5)
+    eng._chart_cache.clear()
+    clock["t"] += timedelta(minutes=5)
+    eng.chart_data(sym, 5)
+    assert len(calls) == 2
