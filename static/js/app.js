@@ -942,7 +942,9 @@
       : `no usual-volume line: it needs ${rv.min_sessions} past sessions, ${rv.sessions || 0} in the data`;
     const upd = data.refresh_in === null || data.refresh_in === undefined ? "market closed, not updating"
       : `next update ${data.next_update || "at the candle close"}, after each ${data.interval}-min candle closes`;
-    return `${data.sessions.length} session${data.sessions.length === 1 ? "" : "s"} · updated ${data.generated} (${upd}) · ${usual} · ${data.vwap_note}`;
+    const n = `${data.sessions.length} session${data.sessions.length === 1 ? "" : "s"}`;
+    if (data.stale) return `⚠ Stored candles up to ${data.stale.until} · ${data.stale.reason}: newer candles load when Dhan has room, trying again every ${data.refresh_in} s · ${n} · ${usual}`;
+    return `${n} · updated ${data.generated} (${upd}) · ${usual} · ${data.vwap_note}`;
   }
   async function loadChart(force) {
     if (!DETAIL.sym) return;

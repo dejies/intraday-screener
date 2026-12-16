@@ -454,3 +454,23 @@ def test_no_pre_market_fetch_when_switched_off_or_too_early(cfg):
     assert eng._premarket_day(clock["t"].replace(hour=9, minute=5)) is None         # the 09:00 load's job
     cfg.DAILY_PREFETCH_START = "09:15"
     assert "DAILY_PREFETCH_START" in st.cross_checks(cfg)
+
+
+def test_chart_draws_stored_candles_when_dhan_has_no_room(cfg):
+    from screener.engine import CHART_RETRY_SECONDS, rate_limit_reason
+    eng, clock = live(cfg)
+    sym = next(iter(eng.ids))
+    first = eng.chart_data(sym, 5)                                         # fetched and stored
+    assert first["candles"] and "stale" not in first
+    clock["t"] += timedelta(minutes=10)
+    eng._chart_cache.clear()
+    eng.client.inner.intraday_candles = lambda *a, **k: (_ for _ in ()).throw(refused())
+    d = eng.chart_data(sym, 5)
+    assert d["stale"]["until"] == first["candles"][-1][0][11:16] and d["refresh_in"] == CHART_RETRY_SECONDS
+    assert d["stale"]["reason"] == "Dhan refused the request for its rate limit"
+    assert len(d["candles"]) == len(first["candles"]) and not eng._chart_cache   # not kept: asks again next time
+    with pytest.raises(DhanError):
+        eng.chart_data(sym, 1)                                             # nothing stored at 1 min: the page retries
+    busy = DhanError("/charts/intraday: not sent: Dhan's request limit is busy (900 of 900 this minute; "
+                     "room again in 20 s)", "BUDGET_WAIT")
+    assert rate_limit_reason(busy) == "Dhan's request limit is busy (900 of 900 this minute; room again in 20 s)"
