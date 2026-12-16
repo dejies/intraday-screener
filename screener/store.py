@@ -382,6 +382,19 @@ class MarketStore:
                  start.strftime("%Y-%m-%d %H:%M:%S"), end.strftime("%Y-%m-%d %H:%M:%S"), _now_text()),
             )
 
+    def trim_coverage(self, segment: str, security_id: str, interval: str, end) -> None:
+        """Cut the recorded fetched range back to `end` (never forward), so the next request past `end`
+        asks Dhan again: for a range fetched before Dhan had its last candle."""
+        cur = self.coverage(segment, security_id, interval)
+        end = pd.Timestamp(end).to_pydatetime()
+        if not cur or cur[1] <= end:
+            return
+        with self._lock, self.conn:
+            self.conn.execute(
+                "UPDATE coverage SET fetched_to = ?, updated_at = ? WHERE segment = ? AND security_id = ? AND interval = ?",
+                (max(end, cur[0]).strftime("%Y-%m-%d %H:%M:%S"), _now_text(), segment, str(security_id), interval),
+            )
+
     # ----------------------------------------------------------------- alerts
     EXTRA_FIELDS = ("bar_rvol", "bar_time", "bar_volume", "bar_avg_volume", "bar_change_pct", "series",
                     "values", "reasons", "examples", "label", "strategy_name", "last_seen", "group",

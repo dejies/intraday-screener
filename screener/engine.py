@@ -35,8 +35,18 @@ log = logging.getLogger(__name__)
 
 PRE_OPEN, MARKET_OPEN, MARKET_CLOSE = time(9, 0), time(9, 15), time(15, 30)
 CHART_MAX_WAIT_SECONDS = 10     # a chart waits at most this long for room in Dhan's request limit, then retries
+CHART_RETRY_SECONDS = 15        # a chart drawn from stored candles (no room at Dhan) tries again this soon
 RATE_LIMIT_MSG = ("Dhan request limit: requests refused or held back for Dhan's rate limit; "
                   "they are queued again and retried automatically")
+
+
+def rate_limit_reason(exc) -> str:
+    """Why a request got no room, for people: "Dhan's request limit is busy (paused after Dhan refused a
+    request; room again in 40 s)", or that Dhan refused it."""
+    msg = str(exc)
+    if "not sent:" in msg:
+        return msg.split("not sent:", 1)[1].strip()
+    return "Dhan refused the request for its rate limit"
 SERIES_NOTES = {
     "BE": "trade-for-trade, delivery only", "BZ": "trade-for-trade, delivery only",
     "SM": "SME platform", "ST": "SME, trade-for-trade", "SZ": "SME, trade-for-trade",
@@ -1687,10 +1697,21 @@ class ScreenerEngine:
             base = 1 if interval == 1 else 5
             start = datetime.combine(day - timedelta(days=back), PRE_OPEN)
             inner = getattr(self.client, "inner", self.client)
-            # someone is waiting for this chart: if Dhan's limit has no room soon, fail and let the page retry
+            # Someone is waiting for this chart: it may use the budget's reserve above the screener's share,
+            # and if Dhan's limit still has no room soon, it is drawn from the candles already stored.
             limit = inner.wait_limit(CHART_MAX_WAIT_SECONDS) if hasattr(inner, "wait_limit") else nullcontext()
+            stale = None
             with limit:
-                df = self.client.intraday_candles(sid, start, now, base)
+                try:
+                    df = self.client.intraday_candles(sid, start, now, base)
+                except Exception as exc:
+                    store = getattr(self.client, "store", None)
+                    if not getattr(exc, "is_rate_limit", False) or store is None:
+                        raise
+                    df = store.load_candles("NSE_EQ", str(sid), str(base), start, now)
+                    if df is None or df.empty:
+                        raise                          # nothing stored: the page shows why and retries
+                    stale = rate_limit_reason(exc)
         if df is None or df.empty:
             return {"symbol": sym, "interval": interval, "candles": [], "series": {}, "levels": {}, "sessions": [],
                     **chart_timing(now, interval, cfg.DEEP_SETTLE_SECONDS, speed)}
@@ -1733,6 +1754,11 @@ class ScreenerEngine:
                        "sessions": [str(d) for d in days], "generated": now.strftime("%H:%M:%S"), "rvol": rvol_meta,
                        "vwap_note": "chart VWAP from candles; the table uses the exchange VWAP in live-feed mode"})
         timing = chart_timing(now, interval, cfg.DEEP_SETTLE_SECONDS, speed)
+        if stale:                                      # not cached: the next load asks Dhan again
+            last = df.index[-1]
+            until = last.strftime("%H:%M") if last.date() == now.date() else last.strftime("%d %b %H:%M")
+            return dict(data, stale={"until": until, "reason": stale}, refresh_in=CHART_RETRY_SECONDS,
+                        next_update=None)
         refresh = timing["refresh_in"]
         # Kept 15 s, but never past the next candle close, so the reload after a close gets the new candle.
         self._chart_cache[key] = (_time.monotonic() + (15.0 if refresh is None else min(15.0, refresh)), data)

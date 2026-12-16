@@ -295,3 +295,33 @@ def test_the_apps_client_gives_up_after_one_refusal(tmp_path):
     c2, sent2 = client_with(b, [Resp(200, {"ok": True})])
     c2._post("/charts/historical", {}, c2._data_limiter)                   # waits out the pause, then sends
     assert b._state(b.db, "backoff") == 0
+
+
+# ----------------------------------------------------------------------------- a chart someone is waiting for
+def test_a_chart_uses_the_reserve_above_the_screeners_share(tmp_path):
+    """16-Dec-2026: clicking a stock said "Waiting for room in Dhan's request limit": the chart queued behind
+    the screener's own requests. It may now use the reserve between the screener's 90% and 98%."""
+    ft = FakeTime(ist(2026, 12, 16, 10, 0, 0.0))
+    b = budget(tmp_path, ft, limits={"minute": 100}, fraction=0.9)        # the screener: 90 a minute
+    for _ in range(90):
+        b.acquire()
+        ft.t += 0.3
+    with pytest.raises(BudgetWait):
+        b.acquire(max_wait=1)                                              # the screener's share is used
+    assert b.acquire(max_wait=1, interactive=True) == 0                    # the chart goes at once
+    b.refused()
+    with pytest.raises(BudgetWait, match="paused after Dhan refused"):
+        b.acquire(max_wait=1, interactive=True)                            # but never through a pause
+
+
+def test_the_chart_wait_marks_its_requests_interactive(tmp_path):
+    ft = FakeTime(ist(2026, 12, 16, 10, 0, 0.0))
+    b = budget(tmp_path, ft)
+    seen, real = [], b.acquire
+    b.acquire = lambda **kw: seen.append(kw.get("interactive")) or real(**kw)
+    c, _ = client_with(b, [])
+    c._post("/charts/intraday", {}, c._data_limiter)
+    with c.wait_limit(10):
+        c._post("/charts/intraday", {}, c._data_limiter)
+    c._post("/charts/intraday", {}, c._data_limiter)
+    assert seen == [False, True, False]

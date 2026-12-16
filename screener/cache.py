@@ -79,13 +79,32 @@ class CachedClient:
     # ---------------------------------------------------------------- candles
     def daily_candles(self, security_id, from_date: date, to_date: date,
                       segment: str = "NSE_EQ", instrument: str = "EQUITY") -> pd.DataFrame:
+        self.daily_sync(security_id, from_date, to_date, segment, instrument)
+        return self.store.load_candles(segment, str(security_id), DAILY, datetime.combine(from_date, time()),
+                                       datetime.combine(to_date, time()))
+
+    def daily_sync(self, security_id, from_date: date, to_date: date, segment: str = "NSE_EQ",
+                   instrument: str = "EQUITY", expect: date | None = None) -> int:
+        """Store the daily candles [from_date, to_date] lacks, without loading them. Returns bars written.
+        `expect`: the last session, whose candle Dhan should have by now. If it isn't stored afterwards
+        (Dhan hasn't published it yet, or the stock didn't trade), the range is recorded only up to that
+        session, so the next request for later dates asks Dhan again instead of trusting the gap."""
         start, end = datetime.combine(from_date, time()), datetime.combine(to_date, time())
 
         def fetch(a: datetime, b: datetime) -> pd.DataFrame:
             return self.inner.daily_candles(security_id, a.date(), b.date(), segment, instrument)
 
-        self.sync(segment, str(security_id), DAILY, start, end, fetch, DAILY_CHUNK)
-        return self.store.load_candles(segment, str(security_id), DAILY, start, end)
+        n = self.sync(segment, str(security_id), DAILY, start, end, fetch, DAILY_CHUNK)
+        if expect is not None and end > datetime.combine(expect, time()):
+            last = self.store.last_ts(segment, str(security_id), DAILY)
+            if last is None or last.date() < expect:
+                self.store.trim_coverage(segment, str(security_id), DAILY, datetime.combine(expect, time()))
+        return n
+
+    def daily_ready(self, security_id, from_date: date, to_date: date, segment: str = "NSE_EQ") -> bool:
+        """True when daily_candles(from_date, to_date) would need no Dhan request."""
+        cov = self.store.coverage(segment, str(security_id), DAILY)
+        return bool(cov) and cov[0] <= datetime.combine(from_date, time()) and cov[1] >= datetime.combine(to_date, time())
 
     def intraday_candles(self, security_id, from_dt: datetime, to_dt: datetime, interval: int = 5,
                          segment: str = "NSE_EQ", instrument: str = "EQUITY") -> pd.DataFrame:

@@ -9,6 +9,8 @@ count their requests in one small SQLite file (data/dhan_usage.sqlite). Before e
   the window has room again, instead of sending it to be refused;
 * "background" work (the nightly backfill) only uses REQUEST_BACKGROUND_FRACTION of each window and at most
   REQUEST_BACKGROUND_DAY_MAX requests a day, so it never takes the room the screener needs;
+* "interactive" requests (a chart someone opened) may go up to INTERACTIVE_FRACTION, so the screener's own
+  work filling its share never keeps them waiting; they are a handful a minute;
 * after a refusal every process pauses together (2 s; each further refusal with no request getting through
   in between doubles it, up to REQUEST_PAUSE_MAX_SECONDS; back to 2 s as soon as a request goes through, or
   after two quiet minutes), honouring Dhan's Retry-After when it sends one.
@@ -37,6 +39,7 @@ WINDOWS = ("second", "minute", "hour", "day")
 PAUSE_START_SECONDS = 2.0
 CALM_SECONDS = 120               # no refusal for this long: the next pause starts again from PAUSE_START_SECONDS
 SLEEP_CHUNK = 5.0                # a waiting request rechecks at least this often (a stop, a pause ended early)
+INTERACTIVE_FRACTION = 0.98      # a chart someone is waiting for may use Dhan's limits up to here
 FILE_NAME = "dhan_usage.sqlite"
 
 SCHEMA = """
@@ -135,8 +138,13 @@ class RequestBudget:
             pass
 
     # ------------------------------------------------------------------ caps
-    def caps(self, background: bool = False) -> dict[str, int]:
-        f = min(self.background_fraction, self.fraction) if background else self.fraction
+    def caps(self, background: bool = False, interactive: bool = False) -> dict[str, int]:
+        if background:
+            f = min(self.background_fraction, self.fraction)
+        elif interactive:
+            f = max(self.fraction, INTERACTIVE_FRACTION)
+        else:
+            f = self.fraction
         return {w: max(1, int(self.limits[w] * f)) for w in WINDOWS}
 
     # ------------------------------------------------------------------ helpers
@@ -166,10 +174,11 @@ class RequestBudget:
         return {"second": int(second), "minute": int(minute), "hour": int(hour), "day": int(row[0]),
                 "day_bg": int(row[1]), "day_refused": int(row[2])}
 
-    def _wait_needed(self, db, now: float, background: bool) -> tuple[float, str | None, dict]:
+    def _wait_needed(self, db, now: float, background: bool,
+                     interactive: bool = False) -> tuple[float, str | None, dict]:
         """(seconds until this request may go, which window holds it, the counts)."""
         counts = self._counts(db, now)
-        caps = self.caps(background)
+        caps = self.caps(background, interactive)
         wait, why = 0.0, None
 
         def hold(w: float, reason: str):
@@ -226,9 +235,10 @@ class RequestBudget:
 
     # ------------------------------------------------------------------ the API
     def acquire(self, background: bool = False, max_wait: float | None = None,
-                cancel: threading.Event | None = None) -> float:
+                cancel: threading.Event | None = None, interactive: bool = False) -> float:
         """Wait until a request fits in every window (and no shared pause is on), then count it.
-        Returns the seconds waited. Raises BudgetWait when the wait would pass `max_wait` or `cancel` is set."""
+        Returns the seconds waited. Raises BudgetWait when the wait would pass `max_wait` or `cancel` is set.
+        `interactive`: someone is waiting for it (a chart): may use the reserve above the screener's share."""
         start = self._now()
         while True:
             if cancel is not None and cancel.is_set():
@@ -236,7 +246,7 @@ class RequestBudget:
             try:
                 with self._lock, self._tx() as db:
                     now = self._now()
-                    wait, why, counts = self._wait_needed(db, now, background)
+                    wait, why, counts = self._wait_needed(db, now, background, interactive)
                     if wait <= 0:
                         self._record(db, now, background)
                         waited = now - start
@@ -249,7 +259,7 @@ class RequestBudget:
                 return 0.0
             waited = self._now() - start
             if max_wait is not None and waited + wait > max_wait:
-                raise BudgetWait(f"Dhan's request limit is busy ({self._why_text(why, counts, background)}; "
+                raise BudgetWait(f"Dhan's request limit is busy ({self._why_text(why, counts, background, interactive)}; "
                                  f"room again in {wait:,.0f} s)", wait, why)
             self._log_wait(why, wait, counts, background)
             step = min(wait, SLEEP_CHUNK)
@@ -300,8 +310,8 @@ class RequestBudget:
         return pause
 
     # ------------------------------------------------------------------ status
-    def _why_text(self, why: str | None, counts: dict, background: bool) -> str:
-        caps = self.caps(background)
+    def _why_text(self, why: str | None, counts: dict, background: bool, interactive: bool = False) -> str:
+        caps = self.caps(background, interactive)
         if why == "pause":
             return "paused after Dhan refused a request"
         if why == "day" and background and counts.get("day_bg", 0) >= self.background_day_max:

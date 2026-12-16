@@ -193,7 +193,7 @@ bullish and bearish tables in the terminal, and exits.
 |---|---|
 | Before 08:45 | Only after a weekend or a day off with the app stopped: the token may have expired, so generate a new one and put it in `.env` (the header's **token** badge, or `manage.py check`, shows how long it has left) |
 | 08:00 | Nothing to do: the running app updates the stock list (new listings, delistings, series changes) and switches to it. If the app wasn't running, it does it when you start it |
-| 08:30–08:45 | *All-NSE only, and only if the app was off overnight:* `history.py backfill --universe nse --daily-only` (the nightly backfill already did it otherwise) |
+| 08:00–09:00 | Nothing to do if the app is running: it fetches whatever daily history the night run missed, so at 09:00 the day's daily history loads from the database in seconds. *All-NSE, app off overnight:* start it by 08:30 (it needs ~15–20 min of Dhan requests), or run `history.py backfill --universe nse --daily-only` |
 | 08:45–09:10 | Start `app.py`, enable alerts, click **Test alert** |
 | 09:15–15:30 | Watch the strategy tabs, the candidate changes and the alerts; click a symbol to see why it is (or isn't) a candidate. In all-NSE mode the banner shows history loading until it finishes. |
 | After 15:30 | Review with `history.py alerts --days 1`. Left running, it slows its polling after the close and stops asking for index candles. |
@@ -242,6 +242,7 @@ bullish and bearish tables in the terminal, and exits.
 | `DATA_API_MAX_PER_SECOND` | 4 | stay below Dhan's limit of 5 requests a second |
 | `REQUEST_BUDGET_FRACTION`, `REQUEST_BACKGROUND_FRACTION` | 0.9, 0.7 | the share of each Dhan limit the app, and background work such as the backfill, may use |
 | `BACKFILL_ENABLED`, `BACKFILL_START`, `BACKFILL_STOP` | True, 21:00, 08:00 | the nightly history backfill and its window |
+| `DAILY_PREFETCH_ENABLED`, `DAILY_PREFETCH_START` | True, 08:00 | on trading days until 09:00, fetch the daily candles the 09:00 load needs that the night run didn't, so it loads from the database |
 
 Every formula and threshold is explained in [technical_indicators_calculations.md](technical_indicators_calculations.md).
 
@@ -304,12 +305,13 @@ Every formula and threshold is explained in [technical_indicators_calculations.m
 | `NotOpenSSLWarning … LibreSSL` at startup | harmless warning from macOS's built-in Python; ignore it |
 | Browser didn't open | open <http://127.0.0.1:8050> yourself |
 | No sound or notifications | click **Enable sound & notifications** (needed again after each page load), check *Alert settings*, and allow browser notifications in your system settings |
-| All-NSE banner *Loading daily history* for a long time | normal on a first run (~14 min); run the pre-market backfill next time |
+| All-NSE banner *Loading daily history* for a long time | normal on a first run (~14 min), or when the app was off overnight and started after about 08:40; leave it running overnight, or start it by 08:30, and the 09:00 load takes seconds |
 | *Live feed disconnected — reconnecting* | it retries on its own (up to every 30 s). Check your internet if it lasts. |
 | Empty or stale tables on a weekday | probably an exchange holiday (not detected); it shows the last session |
 | `Scanning every NSE stock needs the WebSocket feed` | don't combine `--universe nse` with `--feed rest` |
 | `HTTP 429` / `DH-904` / *Dhan request limit: requests refused or held back* | Dhan's rate limit. The app now waits for room and queues refused requests again, so nothing is lost; the header's **Dhan %** badge and Settings → *Dhan request limits* show which window is full. If the hour is often full, lower *Stocks in the full scan* (`DEEP_SCAN_MAX`) to 600 or 500, and don't run `history.py backfill` during market hours |
 | Header badge **Dhan paused N s** | Dhan refused a request, so every request (also `history.py`'s) pauses a few seconds; it clears by itself |
+| Chart: *Stored candles up to HH:MM* or *No candles stored for this chart yet* | Dhan had no room for the chart's request within 10 s: almost always a shared pause after Dhan refused requests (the note says which). A chart gets the reserve between the screener's 90% and 98% of Dhan's limits, so the screener's own load never blocks it; it shows what `data/market.sqlite` has (the nightly backfill keeps a year of 5-min candles) and tries again every 15 s. 1-min charts have only what earlier chart views stored |
 | Banner *Dhan is refusing every request*, *Loading daily history 0/N* | the account's allowance at Dhan is used up although the app stays under the limits: requests made before this version counted them, or another program / computer on the same account (don't run the app on two computers at once). The app tries about once a minute and loads everything as soon as Dhan answers; if it's Dhan's daily limit, that's after Dhan's day resets |
 
 ## Stock universe and sectors (`watchlist.csv`)
@@ -538,6 +540,8 @@ refusals today and in the last hour, and the requests of the last 7 days.
 | How long | a normal night is ~2 requests per stock: ~6,500 requests, about an hour for ~3,200 stocks. The first run fills the whole year: ~20,000 requests, about 3 hours |
 | Missed | a 21:00 missed while the app was off runs as soon as the app is up, if still before the stop time |
 | Stop | a run still going at **08:00** (`BACKFILL_STOP`) stops, keeps what it fetched and continues the next night, so the hour before the 09:00 daily load is free |
+| Next morning | each stock's daily candle is stored once it is final (2½ h after the close, so from 18:00), up to the next trading day: at 09:00 the screener's daily-history load (*Loading daily history*) reads it all from the database in seconds instead of making ~3,200 Dhan requests (~15 min). A candle Dhan hadn't published yet is asked for again in the morning, never skipped |
+| Before 09:00 | on trading days from **08:00** (`DAILY_PREFETCH_START`) the screener itself fetches the daily candles the night run didn't get (the app was off, or Dhan was late), with the banner *Getting today's daily history ready before 09:00*; nothing to do when the night run had them all. `DAILY_PREFETCH_ENABLED` = False turns it off |
 | Refused | series refused for the rate limit are tried again at the end of the run; if some are still missing, the run is retried every 15 min, up to 3 times a night |
 | Alerts | *History backfill done* (LOW), *paused* at the stop time (LOW), *incomplete* (MEDIUM), in the alert bar (system alerts) |
 | By hand | **Run now** / **Stop** on the Settings page, or `python history.py backfill` (same work, same budget) |
@@ -817,9 +821,11 @@ filters (or aren't EQ series) would land in *Neutral & filtered* anyway. They st
   in flight at once (`HISTORY_WORKERS`) and finishes in about **14 minutes** (one at a time took ~55).
   Load order: your priority list (`nifty50.txt`), then EQ stocks by today's traded value from the live
   feed (the busiest, often the movers, first), then BE/SME. The full indicator scan doesn't wait for
-  the whole load: it starts on the stocks already loaded and shares every step with it. To be fully
-  ready at 09:15, run `history.py backfill --daily-only --daily-days 990` before 09:00 or start the app
-  by about 08:55. Stocks join the lists as their history loads; the banner shows progress.
+  the whole load: it starts on the stocks already loaded and shares every step with it. Those requests
+  don't have to happen at 09:00: the nightly backfill stores each day's final daily candle, and from 08:00
+  the app fetches whatever is still missing, so the 09:00 load normally reads the database in seconds
+  (7.7 s for 3,221 stocks measured on a Mac). Started after about 08:40 with nothing stored overnight,
+  it falls back to the requests above. Stocks join the lists as their history loads; the banner shows progress.
 - **Keep the Mac awake.** A sleeping Mac freezes the whole screener: no prices, no candles, no
   alerts. In live mode the app runs macOS `caffeinate -i` while it's open (`PREVENT_SLEEP`), so the Mac
   doesn't idle-sleep; the display can still turn off. Closing the lid on battery still sleeps it. After
@@ -837,7 +843,7 @@ filters (or aren't EQ series) would land in *Neutral & filtered* anyway. They st
   *Breakouts: only confirmed ones* in *Alert settings* is recommended.
 - **Dashboard.** Each table shows the top 100 (`DASHBOARD_MAX_ROWS`) with the full count. Use the
   search box to find any stock.
-- **API usage.** About 3,200 daily requests at 09:00, then one request per full-scan stock every 5 minutes, plus
+- **API usage.** About 3,200 daily requests a day (the night before, or from 08:00), then one request per full-scan stock every 5 minutes, plus
   NIFTY 50 and the sector indices every minute while the market is open. That's about **12 × `DEEP_SCAN_MAX` + 660 an
   hour**: 800 stocks ≈ 10,260 an hour, over Dhan's limit of **10,000 an hour** (Dec 2026: 5/s, 1,000/min,
   10,000/hour, 1,00,000/day per account); 600 ≈ 7,900; 500 ≈ 6,700. The app no longer gets refused for it (it
