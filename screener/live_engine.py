@@ -104,6 +104,9 @@ class LiveScreenerEngine(ScreenerEngine):
         self.live: dict[str, dict] = {}
         self.deep_at: dict[str, datetime] = {}
         self.daily_pending: list[str] = []
+        self._pre_for: date | None = None            # session whose daily history is fetched ahead (before 09:00)
+        self._pre_todo: list[tuple] = []             # (name, segment, instrument, security id, from date)
+        self._pre_total = 0
         self.by_id: dict[str, str] = {}
         self._rvol_minute: datetime | None = None
         self.atp_hist: dict[str, deque] = {}        # per-minute exchange VWAP samples (VWAP slope)
@@ -271,16 +274,21 @@ class LiveScreenerEngine(ScreenerEngine):
         return max(0.5, min(5.0, wait / self._clock_speed()))
 
     # -------------------------------------------------------- history worker
-    def _start_daily(self, day: date) -> None:
-        # Load order: your watchlist, then intraday-tradable (EQ) stocks, then BE/SME.
+    def _load_order(self) -> list[str]:
+        """Daily-history load order: your watchlist, then intraday-tradable (EQ) stocks, then BE/SME."""
         first = [s for s in self.priority if s in self.ids]
         seen = set(first)
         rest = sorted((s for s in self.ids if s not in seen),
                       key=lambda s: (self.series.get(s) or "EQ") not in self.cfg.INTRADAY_SERIES)
+        return first + rest
+
+    def _start_daily(self, day: date) -> None:
+        order = self._load_order()
         with self.lock:
             self.daily, self.intraday, self.deep_at = {}, {}, {}
-            self.daily_pending = first + rest
+            self.daily_pending = order
             self._daily_for = day
+            self._pre_todo = []                        # the pre-market fetch (if any) is over
         b, start = self.cfg.BENCHMARK, day - timedelta(days=self.cfg.DAILY_HISTORY_DAYS)
         try:
             bs = compute_daily_stats(
@@ -327,8 +335,81 @@ class LiveScreenerEngine(ScreenerEngine):
                 self.deep_at[sym] = now
         jobs = ([lambda s=sym: self._load_daily(s, start, day, now) for sym in daily_syms]
                 + [lambda s=sym: self._load_deep(s, warm_start, now, session) for sym in deep_syms])
+        if free > len(jobs):                           # nothing else to do: before 09:00, get the day ready
+            jobs += self._premarket_jobs(now, free - len(jobs))
         self._parallel(jobs)
         return done + len(jobs)
+
+    # ----------------------------------------------- before 09:00: get the day ready
+    def _premarket_day(self, now: datetime) -> date | None:
+        """Today, on a trading day from DAILY_PREFETCH_START until 09:00 (when the screen switches to
+        today and loads its daily history); otherwise None. Only with a database to fetch into."""
+        cfg = self.cfg
+        if not getattr(cfg, "DAILY_PREFETCH_ENABLED", True) or not hasattr(self.client, "daily_sync"):
+            return None
+        try:
+            h, m = str(getattr(cfg, "DAILY_PREFETCH_START", "08:00")).split(":")
+            begin = time(int(h), int(m))
+        except ValueError:
+            return None
+        if now.time() < begin or expected_session_day(now) is not None:
+            return None
+        return now.date() if get_calendar().is_trading_day(now.date()) else None
+
+    def _premarket_plan(self, day: date) -> None:
+        """What the 09:00 load for `day` will ask for and the database doesn't have yet (the nightly
+        backfill normally leaves nothing): every stock, NIFTY 50 and the sector indices."""
+        cfg, client = self.cfg, self.client
+        start = day - timedelta(days=cfg.DAILY_HISTORY_DAYS)
+        b = cfg.BENCHMARK
+        items = {(b["segment"], str(b["security_id"])): (b["name"], b["instrument"], start)}
+        for sid, name in self.indices.items():                     # as load_index_prev_closes
+            items.setdefault(("IDX_I", str(sid)), (name, "INDEX", day - timedelta(days=15)))
+        for sym in self._load_order():
+            items.setdefault(("NSE_EQ", str(self.ids[sym])), (sym, "EQUITY", start))
+        todo = [(name, seg, inst, sid, frm) for (seg, sid), (name, inst, frm) in items.items()
+                if not client.daily_ready(sid, frm, day, seg)]
+        with self.lock:
+            self._pre_for, self._pre_todo, self._pre_total = day, todo, len(items)
+        if todo:
+            log.info("Getting %s ready before 09:00: daily history to fetch for %d of %d series",
+                     day.isoformat(), len(todo), len(items))
+
+    def _premarket_jobs(self, now: datetime, n: int) -> list:
+        """Up to `n` jobs fetching, into the database, daily candles the 09:00 load will ask for, so at
+        09:00 it reads them all from the database in seconds instead of ~1 Dhan request per stock."""
+        day = self._premarket_day(now)
+        if day is None:
+            return []
+        if self._pre_for != day:
+            self._premarket_plan(day)
+        with self.lock:
+            items = self._pre_todo[:n]
+            del self._pre_todo[:n]
+        expect = get_calendar().previous_trading_day(day)
+        return [lambda it=it: self._premarket_one(it, day, expect, now) for it in items]
+
+    def _premarket_one(self, item: tuple, day: date, expect: date, now: datetime) -> str:
+        name, seg, inst, sid, frm = item
+        try:
+            self.client.daily_sync(sid, frm, day, seg, inst, expect=expect)
+            self._fetch_ok_at = now
+            self._ok()
+            return "ok"
+        except Exception as exc:
+            self._error(f"{name}: daily candles failed (getting ready for 09:00): {exc}", exc)
+            if getattr(exc, "is_rate_limit", False) or getattr(exc, "is_auth", False):
+                with self.lock:
+                    self._pre_todo.insert(0, item)     # next in line again; the 09:00 load covers the rest
+                return "retry"
+            return "error"
+
+    def premarket_status(self) -> dict | None:
+        """{day, ready, total} while the pre-market fetch has work left; None otherwise."""
+        if self._pre_for is None or not self._pre_todo or self._premarket_day(self.client.now()) != self._pre_for:
+            return None
+        return {"day": self._pre_for.isoformat(), "ready": self._pre_total - len(self._pre_todo),
+                "total": self._pre_total}
 
     def _load_daily(self, sym: str, start: date, day: date, now: datetime) -> str:
         sid = self.ids.get(sym)
@@ -658,7 +739,7 @@ class LiveScreenerEngine(ScreenerEngine):
             "mode": "live", "universe": self.universe, "feed": self.feed.status(),
             "history": {"daily_loaded": len(self.daily), "daily_total": len(self.ids),
                         "deep_scanned": len(self.intraday), "deep_candidates": len(self._deep_candidates()),
-                        "deep_max": self.cfg.DEEP_SCAN_MAX,
+                        "deep_max": self.cfg.DEEP_SCAN_MAX, "premarket": self.premarket_status(),
                         "last_fetch": self._fetch_ok_at.strftime("%H:%M:%S") if self._fetch_ok_at else None,
                         "stalled_since": self._stalled_since.strftime("%H:%M:%S") if self._stall_alerted else None},
             "pause": self.last_pause if self.last_pause and self._resumed_at is not None and

@@ -37,6 +37,7 @@ RETRY_MINUTES = 15
 RETRIES = 3                      # runs per night (the first + 2 retries) while series are still missing
 REFUSED_PASSES = 2               # extra passes, within one run, over series Dhan refused for its rate limit
 MAX_INTRADAY_DAYS = 5 * 365      # Dhan serves about 5 years of intraday history
+DAILY_FINAL_AFTER = timedelta(hours=2, minutes=30)   # after the close, the day's daily candle is final
 
 
 # ----------------------------------------------------------------------------- what to download
@@ -66,14 +67,33 @@ def estimate_requests(n_series: int, days: int, intervals) -> int:
 
 
 # ----------------------------------------------------------------------------- the work
+def daily_final(now: datetime, calendar=None) -> tuple:
+    """(the last session whose daily candle is final by `now`, i.e. DAILY_FINAL_AFTER past its close;
+    00:00 of the trading day after it). Nothing trades in between, so daily candles stored up to that
+    00:00 are everything the next 09:00 daily-history load asks for."""
+    if calendar is None:
+        from .market_calendar import get_calendar
+        calendar = get_calendar()
+    today = now.date()
+    times = calendar.session_times(today)
+    if times is not None and now >= datetime.combine(today, times[1]) + DAILY_FINAL_AFTER:
+        last = today
+    else:
+        last = calendar.previous_trading_day(today)
+    return last, datetime.combine(calendar.next_trading_day(last), dtime())
+
+
 def run_backfill(client, series: list[tuple], *, days: int, daily_days: int, intervals=(5,), workers: int = 2,
                  now: datetime | None = None, progress: Callable[[dict], None] | None = None,
                  stop: threading.Event | None = None, token_fn: Callable[[], str] | None = None,
-                 refused_passes: int = REFUSED_PASSES) -> dict:
+                 refused_passes: int = REFUSED_PASSES, calendar=None) -> dict:
     """Download what is missing for every series: daily candles for `daily_days`, and `intervals`-minute
     candles for `days`. `client` is a CachedClient over a DhanClient. `progress(event)` gets one event per
     series ({done, total, name, parts | error, refused}). Stops early (keeping what it fetched) when `stop`
-    is set or Dhan rejects the credentials. Never raises for one series' error."""
+    is set or Dhan rejects the credentials. Never raises for one series' error.
+
+    Once the last session's daily candle is final (see daily_final), daily candles are fetched up to the
+    next trading day, so the screener's 09:00 daily-history load finds them all in the database."""
     from .cache import DAILY_CHUNK, INTRADAY_CHUNK
     from .dhan_client import DhanError
     from .store import DAILY
@@ -84,6 +104,10 @@ def run_backfill(client, series: list[tuple], *, days: int, daily_days: int, int
     intraday_from = datetime.combine((now - timedelta(days=days)).date(), dtime(9, 0))
     daily_from = datetime.combine((now - timedelta(days=int(daily_days))).date(), dtime())
     daily_to = datetime.combine(now.date(), dtime())
+    expect = None
+    if hasattr(client, "daily_sync"):
+        expect, upto = daily_final(now, calendar)
+        daily_to = max(daily_to, upto)               # e.g. at 21:00: up to the next trading day's 00:00
     inner = getattr(client, "inner", client)
     t0, fetches0 = _time.monotonic(), getattr(client, "fetches", 0)
     lock = threading.Lock()
@@ -100,8 +124,11 @@ def run_backfill(client, series: list[tuple], *, days: int, daily_days: int, int
                 inner.set_token(tok)                    # renewed by the app's token manager meanwhile
         parts, got = [], 0
         try:
-            n = client.sync(seg, sid, DAILY, daily_from, daily_to,
-                            lambda a, b: inner.daily_candles(sid, a.date(), b.date(), seg, inst), DAILY_CHUNK)
+            if hasattr(client, "daily_sync"):
+                n = client.daily_sync(sid, daily_from.date(), daily_to.date(), seg, inst, expect=expect)
+            else:
+                n = client.sync(seg, sid, DAILY, daily_from, daily_to,
+                                lambda a, b: inner.daily_candles(sid, a.date(), b.date(), seg, inst), DAILY_CHUNK)
             parts.append(f"daily +{n}")
             got += n
             for iv in intervals:
@@ -418,7 +445,7 @@ class BackfillScheduler:
                             daily_days=int(getattr(cfg, "BACKFILL_DAILY_DAYS", 1825)),
                             intervals=tuple(getattr(cfg, "BACKFILL_INTERVALS", (5,)) or ()),
                             workers=int(getattr(cfg, "BACKFILL_WORKERS", 2)), stop=cancel, progress=progress,
-                            token_fn=lambda: getattr(cfg, "DHAN_ACCESS_TOKEN", None))
+                            token_fn=lambda: getattr(cfg, "DHAN_ACCESS_TOKEN", None), calendar=self._calendar)
 
     def _summary(self, res: dict, reason: str, start: datetime, end: datetime) -> dict:
         failed = res.get("failed") or {}
