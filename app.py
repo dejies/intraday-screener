@@ -383,9 +383,11 @@ def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] =
         try:
             data = engine.chart_data(symbol, interval)
         except Exception as exc:
-            if getattr(exc, "is_rate_limit", False):      # Dhan's request limit is busy: the page retries soon
-                return JSONResponse({"error": "Waiting for room in Dhan's request limit: the chart loads in a "
-                                              "few seconds.", "retry_in": 15}, status_code=503)
+            if getattr(exc, "is_rate_limit", False):      # no room at Dhan and nothing stored: retried soon
+                from screener.engine import CHART_RETRY_SECONDS, rate_limit_reason
+                return JSONResponse({"error": f"No candles stored for this chart yet, and {rate_limit_reason(exc)}. "
+                                              f"It tries again in {CHART_RETRY_SECONDS} s.",
+                                     "retry_in": CHART_RETRY_SECONDS}, status_code=503)
             raise
         return data if data is not None else not_found(symbol)
 

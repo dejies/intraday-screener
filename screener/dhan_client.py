@@ -275,15 +275,16 @@ class DhanClient(DhanInstruments):
         self.session.headers["access-token"] = token
 
     @contextmanager
-    def wait_limit(self, seconds: float | None):
+    def wait_limit(self, seconds: float | None, interactive: bool = True):
         """Requests from this thread wait at most `seconds` for room in the request budget, then fail
-        (code BUDGET_WAIT) instead of waiting longer, e.g. a chart the browser is waiting for."""
-        prev = getattr(self._local, "max_wait", None)
-        self._local.max_wait = seconds
+        (code BUDGET_WAIT) instead of waiting longer, e.g. a chart the browser is waiting for. `interactive`:
+        they may use the budget's reserve above the screener's share (see RequestBudget.acquire)."""
+        prev = (getattr(self._local, "max_wait", None), getattr(self._local, "interactive", False))
+        self._local.max_wait, self._local.interactive = seconds, interactive
         try:
             yield
         finally:
-            self._local.max_wait = prev
+            self._local.max_wait, self._local.interactive = prev
 
     def _take_budget(self, path: str) -> None:
         if self.budget is None:
@@ -291,7 +292,7 @@ class DhanClient(DhanInstruments):
         from .dhan_budget import BudgetWait
         try:
             self.budget.acquire(background=self.background, max_wait=getattr(self._local, "max_wait", None),
-                                cancel=self.cancel)
+                                cancel=self.cancel, interactive=getattr(self._local, "interactive", False))
         except BudgetWait as exc:
             raise DhanError(f"{path}: not sent: {exc}", "BUDGET_WAIT") from None
 
