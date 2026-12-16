@@ -8,15 +8,18 @@ import time as _time
 from datetime import datetime, time as dtime, timedelta
 from types import SimpleNamespace
 
+import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
 import config
 from screener import market_calendar
 from screener import settings as st
-from screener.backfill import REFUSED_PASSES, RETRIES, BackfillScheduler, run_backfill
+from screener.backfill import REFUSED_PASSES, RETRIES, BackfillScheduler, daily_final, run_backfill
+from screener.cache import CachedClient
 from screener.dhan_client import DhanError
 from screener.engine import RATE_LIMIT_MSG, ScreenerEngine
+from screener.store import MarketStore
 
 WED = datetime(2026, 12, 16)          # a Wednesday (the test calendar trades every weekday)
 
@@ -357,3 +360,97 @@ def test_one_refused_index_request_stops_the_rest_of_the_batch(cfg):
     calls.clear()
     eng.load_index_prev_closes(clock["t"].date())
     assert len(calls) == 1 and eng._index_prev_retry == set(eng.indices)   # all of them tried again later
+
+
+# ----------------------------------------------------------------------------- the 09:00 load, ready beforehand
+class DailyDhan:
+    """A Dhan stand-in serving daily candles for weekdays up to `published` (what Dhan has so far)."""
+    label = "fake"
+
+    def __init__(self, published):
+        self.published, self.calls = published, []
+
+    def now(self):
+        return at(WED, "21:00")
+
+    def daily_candles(self, sid, a, b, seg="NSE_EQ", inst="EQUITY"):
+        self.calls.append((sid, a, b))
+        days = pd.bdate_range(a, min(b, self.published))
+        return pd.DataFrame({"open": 100.0, "high": 101.0, "low": 99.0, "close": 100.5, "volume": 1000.0},
+                            index=days)
+
+
+def morning_load(client, day):
+    """What the screener's daily-history load asks for at 09:00 on `day`."""
+    return client.daily_candles("1", day - timedelta(days=config.DAILY_HISTORY_DAYS), day)
+
+
+def night(client, hhmm="21:00", plus_days=0):
+    return run_backfill(client, [("S", "NSE_EQ", "EQUITY", "1")], days=30, daily_days=1825, intervals=(),
+                        now=at(WED, hhmm, plus_days))
+
+
+def test_the_last_session_whose_daily_candle_is_final():
+    d = WED.date()
+    assert daily_final(at(WED, "16:00")) == (d - timedelta(days=1), datetime.combine(d, dtime()))
+    assert daily_final(at(WED, "21:00")) == (d, at(WED, "00:00", 1))                # Thursday 00:00
+    assert daily_final(at(WED, "02:00", 1)) == (d, at(WED, "00:00", 1))             # after midnight
+    assert daily_final(at(WED, "21:00", 2)) == (d + timedelta(days=2), at(WED, "00:00", 5))   # Friday: Monday
+    assert daily_final(at(WED, "10:00", 3)) == (d + timedelta(days=2), at(WED, "00:00", 5))   # Saturday
+
+
+def test_night_run_stores_the_day_so_the_09_00_load_needs_no_request(tmp_path):
+    dhan = DailyDhan(published=WED.date() - timedelta(days=1))
+    client = CachedClient(dhan, MarketStore(tmp_path / "m.sqlite"))
+    morning_load(client, WED.date())             # Wednesday 09:00: Tuesday's candle is the last one
+    dhan.published = WED.date()                  # Wednesday's candle, final in the evening
+    assert night(client)["done"] == 1
+    dhan.calls.clear()
+    df = morning_load(client, WED.date() + timedelta(days=1))                         # Thursday 09:00
+    assert dhan.calls == [] and df.index[-1].date() == WED.date()
+
+
+def test_a_candle_dhan_hasnt_published_yet_is_asked_for_again_in_the_morning(tmp_path):
+    dhan = DailyDhan(published=WED.date() - timedelta(days=1))
+    client = CachedClient(dhan, MarketStore(tmp_path / "m.sqlite"))
+    morning_load(client, WED.date())
+    night(client)                                # Dhan still has only Tuesday's candle at 21:00
+    dhan.published = WED.date()                  # ... and publishes Wednesday's overnight
+    dhan.calls.clear()
+    df = morning_load(client, WED.date() + timedelta(days=1))
+    assert len(dhan.calls) == 1 and df.index[-1].date() == WED.date()               # not a silent gap
+
+
+def test_daily_history_is_fetched_before_09_00_so_the_load_needs_no_request(cfg):
+    from tests.test_parallel import live_engine
+    eng, clock = live_engine(cfg, n_extra=10, at=dtime(8, 30))
+    day = clock["t"].date()
+    while eng._pre_for is None:                  # first the last session's load (the screen until 09:00)
+        eng.history_step(8)
+    status = eng.premarket_status()
+    assert status and status["day"] == day.isoformat() and status["ready"] < status["total"]
+    for _ in range(60):
+        if not eng.history_step(8):
+            break
+    assert eng._pre_for == day and not eng._pre_todo and eng.premarket_status() is None
+    calls, real = [], eng.client.inner.daily_candles
+    eng.client.inner.daily_candles = lambda *a, **k: calls.append(a) or real(*a, **k)
+    clock["t"] = datetime.combine(day, dtime(9, 0, 30))
+    while eng._daily_for != day or eng.daily_pending:
+        eng.history_step(8)
+    has_data = [c for c in calls if (c[3], str(c[0])) in eng.client.inner._data]   # (the demo has no sector indices)
+    assert len(eng.daily) == len(eng.ids) and has_data == []                       # all from the database
+
+
+def test_no_pre_market_fetch_when_switched_off_or_too_early(cfg):
+    from tests.test_parallel import live_engine
+    eng, clock = live_engine(cfg, n_extra=2, at=dtime(7, 30))
+    assert eng._premarket_day(clock["t"]) is None                                   # before 08:00
+    clock["t"] = clock["t"].replace(hour=8, minute=15)
+    assert eng._premarket_day(clock["t"]) == clock["t"].date()
+    cfg.DAILY_PREFETCH_ENABLED = False
+    assert eng._premarket_day(clock["t"]) is None
+    cfg.DAILY_PREFETCH_ENABLED = True
+    assert eng._premarket_day(clock["t"].replace(hour=9, minute=5)) is None         # the 09:00 load's job
+    cfg.DAILY_PREFETCH_START = "09:15"
+    assert "DAILY_PREFETCH_START" in st.cross_checks(cfg)

@@ -1126,6 +1126,7 @@
     else if (live && !f.connected) banner = `Live feed disconnected${f.last_error ? ` (${f.last_error})` : ""} — reconnecting automatically…`;
     else if (!s.ready) banner = live ? "Connecting to the live feed…" : "Loading candles and computing indicators… (first scan takes ~30 s for 50 stocks)";
     else if (live && h.daily_loaded < h.daily_total) banner = `Loading daily history ${num(h.daily_loaded, 0)}/${num(h.daily_total, 0)} (first run ≈ ${Math.ceil((h.daily_total - h.daily_loaded) / 240)} min, cached afterwards). Stocks appear in the bullish/bearish lists as their history and indicators load.`;
+    else if (live && h.premarket) banner = `Getting today's daily history ready before 09:00: ${num(h.premarket.ready, 0)}/${num(h.premarket.total, 0)} stocks and indices stored (the night run missed the rest). At 09:00 it loads from the database in seconds.`;
     else if (s.market_phase === "holiday") banner = `NSE is closed today${s.holiday ? ` (${s.holiday})` : ""}. The tables show the last session; nothing updates until the next trading day.`;
     else if (demo) banner = "Demo mode: prices are simulated random walks on a fast clock, not real market data.";
     else if (s.calendar && s.calendar.warning) banner = s.calendar.warning + ".";
