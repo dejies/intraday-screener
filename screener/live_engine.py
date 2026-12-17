@@ -20,7 +20,7 @@ import pandas as pd
 from . import indicators as ind
 from . import logs
 from . import pricevol
-from .engine import (PRE_OPEN, ScreenerEngine, compute_daily_stats, compute_intraday,
+from .engine import (PRE_OPEN, ScreenerEngine, candles_final_to, compute_daily_stats, compute_intraday,
                      expected_session_day, market_phase, price_band_reason)
 from .market_calendar import get_calendar
 
@@ -441,7 +441,7 @@ class LiveScreenerEngine(ScreenerEngine):
         if sid is None:                                  # left the list (stock-list update) since it was queued
             return "gone"
         try:
-            df = self.client.intraday_candles(sid, warm_start, now, cfg.CANDLE_INTERVAL_MIN)
+            df = self.client.intraday_candles(sid, warm_start, candles_final_to(now), cfg.CANDLE_INTERVAL_MIN)
             m = compute_intraday(df, now, cfg, session_day=session)
             with self.lock:
                 if m:
