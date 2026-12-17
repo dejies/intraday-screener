@@ -196,7 +196,7 @@ bullish and bearish tables in the terminal, and exits.
 | 08:00–09:00 | Nothing to do if the app is running: it fetches whatever daily history the night run missed, so at 09:00 the day's daily history loads from the database in seconds. *All-NSE, app off overnight:* start it by 08:30 (it needs ~15–20 min of Dhan requests), or run `history.py backfill --universe nse --daily-only` |
 | 08:45–09:10 | Start `app.py`, enable alerts, click **Test alert** |
 | 09:15–15:30 | Watch the strategy tabs, the candidate changes and the alerts; click a symbol to see why it is (or isn't) a candidate. In all-NSE mode the banner shows history loading until it finishes. |
-| After 15:30 | Review with `history.py alerts --days 1`. Left running, it slows its polling after the close and stops asking for index candles. |
+| After 15:30 | Review with `history.py alerts --days 1`. Left running, it slows its polling after the close and stops asking for index candles. From 16:05 the charts, the full scan and the index candles use the day's final candles from `data/market.sqlite`, so a restart in the evening, at night or on a weekend sends Dhan almost nothing (once per stock if the day's final candles aren't stored yet; none after the nightly backfill) |
 | From 21:00 | Nothing to do if the app is still running: the [nightly backfill](#dhan-request-limits-and-the-nightly-backfill) downloads the day's candles into `data/market.sqlite` (about an hour) and stops by 08:00. Stop the app with Ctrl+C any time; a missed night runs when the app is next up inside 21:00–08:00 |
 
 ### 9. Configuration reference
