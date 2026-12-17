@@ -164,6 +164,18 @@ tr.selected td:first-child { box-shadow: inset 3px 0 var(--accent); }
 .filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 10px; font-size: 13px; }
 .filters select, .filters input { font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border);
   background: var(--bg); color: var(--text); }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 32px; padding: 0; }
+.icon-btn[aria-expanded="true"] { background: var(--chip); border-color: var(--muted); }
+/* The ⚙ menu: outside the header so it sits above the alert bar and the Announcements window */
+.menu { position: fixed; top: 52px; right: 16px; z-index: 22; min-width: 240px; padding: 6px; display: flex; flex-direction: column;
+  gap: 2px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); font-size: 13px; }
+.menu > button, .menu > a { display: block; width: 100%; text-align: left; padding: 7px 10px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text); text-decoration: none; font: inherit; cursor: pointer; }
+.menu > button:hover, .menu > a:hover, .menu > button:focus-visible, .menu > a:focus-visible { background: var(--chip); outline: none; }
+.menu > button.primary { background: var(--accent); color: #fff; text-align: center; margin-bottom: 2px; }
+.menu > button.primary:hover { background: color-mix(in srgb, var(--accent) 88%, #000); }
+.menu-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 4px 10px 2px; }
+.menu-sep { height: 1px; background: var(--border); margin: 4px 2px; }
 .btnlink { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border);
   background: var(--panel); color: var(--text); text-decoration: none; }
 .badge.push-live { background: var(--bull-bg); color: var(--bull); }
@@ -347,6 +359,10 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 @keyframes anwflash { 0%, 30% { box-shadow: 0 0 0 3px var(--accent), var(--shadow); } 100% { box-shadow: var(--shadow); } }
 .anw-body { overflow-y: auto; overscroll-behavior: contain; font-size: 13px; }
 .anw-pad { margin: 6px 10px; padding: 6px 10px; border-radius: 8px; border-bottom: 0; }
+.anw-search { position: sticky; top: 0; z-index: 2; background: var(--panel); padding: 8px 10px 2px; }
+.anw-search input { width: 100%; font: inherit; font-size: 13px; padding: 5px 9px; border-radius: 7px; border: 1px solid var(--border);
+  background: var(--bg); color: var(--text); }
+.anw-search input:focus { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 0; border-color: var(--accent); }
 .anw-bar { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 8px 10px 4px; flex-wrap: wrap; }
 .anw .wseg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 .anw .wseg button { border: 0; border-radius: 0; padding: 3px 9px; font-size: 12px; }
