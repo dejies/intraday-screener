@@ -723,7 +723,7 @@
         <td><input type="checkbox" data-pref="toast" data-kind="${esc(k)}" ${PREFS.toast[k] ? "checked" : ""}></td>
         <td><input type="checkbox" data-pref="soundKinds" data-kind="${esc(k)}" ${PREFS.soundKinds[k] ? "checked" : ""}></td>
         <td class="muted">${esc(RULES[k] || "")}</td></tr>`).join("")}</tbody></table>
-      <p class="muted">These choices are stored in this browser and only change what pops up, notifies or plays a sound: the alert centre and the database always keep every alert. Severities, scopes and cooldowns are set on the server in <code>config.ALERT_RULES</code>. Sound needs one click on “Sound” after each page load, because browsers block autoplay.</p>`;
+      <p class="muted">These choices are stored in this browser and only change what pops up, notifies or plays a sound: the alert centre and the database always keep every alert. Severities, scopes and cooldowns are set on the server in <code>config.ALERT_RULES</code>. Browsers block sound until you click the page: after a reload, the first click anywhere switches it back on.</p>`;
     $("alertSettings").hidden = false;
     $("asClose").focus();
   }
@@ -762,6 +762,34 @@
   }
   $("testAlert").addEventListener("click", () => testAlert());
 
+  // ---------- ⚙ menu (top right): sound, alert settings, test alert, Settings and Backtests pages ----------
+  const menu = $("mainMenu"), menuBtn = $("menuBtn");
+  function placeMenu() {
+    const r = menuBtn.getBoundingClientRect();
+    menu.style.top = `${Math.round(r.bottom + 6)}px`;
+    menu.style.right = `${Math.max(8, Math.round(window.innerWidth - r.right))}px`;
+  }
+  function setMenu(open, focus = false) {
+    menu.hidden = !open;
+    menuBtn.setAttribute("aria-expanded", String(open));
+    if (open) { placeMenu(); if (focus) menu.querySelector("button, a").focus(); }
+  }
+  menuBtn.addEventListener("click", (e) => setMenu(menu.hidden, e.detail === 0));   // detail 0: opened with the keyboard
+  // Choosing an item that opens something closes the menu; the sound switch and "Enable" stay open to show the change.
+  menu.addEventListener("click", (e) => { if (e.target.closest("#alertSettingsBtn, #testAlert, a")) setMenu(false); });
+  document.addEventListener("pointerdown", (e) => {
+    if (!menu.hidden && !menu.contains(e.target) && !menuBtn.contains(e.target)) setMenu(false);
+  }, true);
+  document.addEventListener("keydown", (e) => {                                    // before the other Esc handlers
+    if (menu.hidden) return;
+    if (e.key === "Escape") { e.stopImmediatePropagation(); setMenu(false); menuBtn.focus(); return; }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const items = [...menu.querySelectorAll("button, a")], i = items.indexOf(document.activeElement), n = items.length;
+      items[i < 0 ? (e.key === "ArrowDown" ? 0 : n - 1) : (i + (e.key === "ArrowDown" ? 1 : n - 1)) % n].focus();
+      e.preventDefault();
+    }
+  }, true);
+  window.addEventListener("resize", () => { if (!menu.hidden) placeMenu(); });
 
   function priceBandText(c) {
     const rs = (v) => "₹" + Number(v).toLocaleString("en-IN");
