@@ -108,7 +108,8 @@ class MyWatchlist:
             sym = str((s or {}).get("symbol") or "").upper()
             if _SYMBOL.match(sym):
                 words = s.get("words")
-                self.stocks[sym] = {"added": str(s.get("added") or ""), "words": clean_words(words) if words is not None else None}
+                self.stocks[sym] = {"added": str(s.get("added") or ""), "words": clean_words(words) if words is not None else None,
+                                    "read_at": s.get("read_at") if isinstance(s.get("read_at"), str) else None}
         self.read_at = (data or {}).get("read_at")
 
     def _save(self) -> None:
@@ -141,7 +142,7 @@ class MyWatchlist:
             if sym not in self.stocks:
                 if len(self.stocks) >= int(getattr(self.cfg, "MY_WATCHLIST_MAX", 100) or 100):
                     raise ValueError("My watchlist is full: remove a stock first")
-                self.stocks[sym] = {"added": self.now().strftime(TS), "words": None}
+                self.stocks[sym] = {"added": self.now().strftime(TS), "words": None, "read_at": None}
                 self._save()
                 log.info("My watchlist: added %s", sym)
         return self.view()
@@ -164,9 +165,16 @@ class MyWatchlist:
             self._save()
         return self.view()
 
-    def mark_read(self) -> dict:
+    def mark_read(self, symbol: str | None = None) -> dict:
+        """Everything read, or one stock's news (its news window closed)."""
+        sym = str(symbol or "").strip().upper()
         with self._lock:
-            self.read_at = self.now().strftime(TS)
+            if sym:
+                if sym not in self.stocks:
+                    raise ValueError(f"{sym} is not on My watchlist")
+                self.stocks[sym]["read_at"] = self.now().strftime(TS)
+            else:
+                self.read_at = self.now().strftime(TS)
             self._save()
         return self.brief()
 
@@ -243,13 +251,13 @@ class MyWatchlist:
         with self._lock:
             syms = list(self.stocks)
             added = {s: v["added"] for s, v in self.stocks.items()}
-            read_at = self.read_at or ""
+            read = {s: max(self.read_at or "", v.get("read_at") or "") for s, v in self.stocks.items()}
         since = (now - timedelta(days=days)).strftime(TS)
         out = self._filings(set(syms), since[:10]) + self._headlines(syms, since)
         for it in out:
             fresh = it["first_seen"] > (added.get(it["symbol"]) or "")       # not what was there when you added it
             it["fresh"] = fresh
-            it["unread"] = fresh and it["first_seen"] > read_at
+            it["unread"] = fresh and it["first_seen"] > read.get(it["symbol"], "")
             d = datetime.strptime(it["published"], TS)
             it["time"] = d.strftime("%H:%M") if d.date() == now.date() else d.strftime("%a %d %b %H:%M")
         out.sort(key=lambda x: (x["published"], x["id"]), reverse=True)
@@ -274,12 +282,12 @@ class MyWatchlist:
         items = self.items()
         with self._lock:
             stocks = [self._stock(s) for s in self.stocks]
-        by = {}
+        count, unread = {}, {}
         for it in items:
-            by.setdefault(it["symbol"], 0)
-            by[it["symbol"]] += 1
+            count[it["symbol"]] = count.get(it["symbol"], 0) + 1
+            unread[it["symbol"]] = unread.get(it["symbol"], 0) + bool(it["unread"])
         for s in stocks:
-            s["items"] = by.get(s["symbol"], 0)
+            s["items"], s["unread"] = count.get(s["symbol"], 0), unread.get(s["symbol"], 0)
         return {"stocks": stocks, "items": items, "unread": sum(1 for i in items if i["unread"]), "read_at": self.read_at,
                 "days": max(1, int(getattr(self.cfg, "MY_WATCHLIST_DAYS", 3) or 3)),
                 "max": int(getattr(self.cfg, "MY_WATCHLIST_MAX", 100) or 100),
