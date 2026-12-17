@@ -15,10 +15,12 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import logging
 import re
 import sys
 import threading
+import time as _time
 from pathlib import Path
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -142,9 +144,29 @@ SECURITY_HEADERS = {
 }
 
 
+_PAGE_VERSIONS: dict = {}
+
+
+def page_version(static_dir: Path, max_age: float = 5.0) -> str:
+    """A short hash of the page files (names, sizes, times). It changes when an update changes them; a dashboard
+    that stays open across the update (the app window reconnects on its own) sees the new value and offers a
+    reload, so it doesn't keep running the old scripts. Re-read at most every `max_age` seconds."""
+    key, now = str(static_dir), _time.monotonic()
+    hit = _PAGE_VERSIONS.get(key)
+    if hit and now - hit[0] < max_age:
+        return hit[1]
+    h = hashlib.sha1()
+    for f in sorted(Path(static_dir).rglob("*")):
+        if f.is_file():
+            st = f.stat()
+            h.update(f"{f.relative_to(static_dir).as_posix()}|{st.st_size}|{st.st_mtime_ns}\n".encode())
+    _PAGE_VERSIONS[key] = (now, h.hexdigest()[:12])
+    return _PAGE_VERSIONS[key][1]
+
+
 def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] = None,
                settings_defaults: Optional[dict] = None, tokens=None, news=None, announce=None, stocklist=None,
-               backfill=None, budget=None):
+               backfill=None, budget=None, mywatch=None):
     """FastAPI app: static dashboard, JSON API, and /ws for incremental pushes.
 
     Local-only safety: requests must name a local Host (stops DNS-rebinding pages), POST bodies must
@@ -154,7 +176,13 @@ def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] =
     cfg = cfg or engine.cfg
     static_dir = config.ROOT / "static"
     defaults = settings_defaults if settings_defaults is not None else settings_mod.capture_defaults(cfg)
-    broadcaster = push.Broadcaster(engine.snapshot, interval=getattr(cfg, "PUSH_INTERVAL_SECONDS", 1.0))
+
+    def snapshot(alerts_since: Optional[int] = None) -> dict:
+        snap = engine.snapshot(alerts_since=alerts_since)
+        snap["page_version"] = page_version(static_dir)
+        return snap
+
+    broadcaster = push.Broadcaster(snapshot, interval=getattr(cfg, "PUSH_INTERVAL_SECONDS", 1.0))
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -296,6 +324,52 @@ def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] =
             return JSONResponse({"error": "send ids or day"}, status_code=400)
         return {"marked": announce.mark_seen(ids=ids, day=day)}
 
+    # ---- My watchlist (screener/mywatchlist.py): your own stocks and the news about them
+    def _mywatch_off():
+        return JSONResponse({"error": "My watchlist isn't available"}, status_code=409)
+
+    @app.get("/api/mywatchlist")
+    def mywatchlist_view():
+        """Your stocks (price, news words) and their filings and headlines of the last MY_WATCHLIST_DAYS days."""
+        if mywatch is None:
+            return {"available": False, "reason": "My watchlist isn't available"}
+        return {"available": True, **mywatch.view()}
+
+    @app.get("/api/mywatchlist/find")
+    def mywatchlist_find(q: str = ""):
+        """Listed stocks matching q (symbol or company), for the add box."""
+        if mywatch is None:
+            return _mywatch_off()
+        return {"results": mywatch.find(q[:40])}
+
+    @app.post("/api/mywatchlist/{action}")
+    async def mywatchlist_change(action: str, request: Request):
+        """add / remove {"symbol"}, words {"symbol", "words": [..] or "a, b"}, read {} (marks everything read)."""
+        body = await json_body(request)
+        if body is None or not isinstance(body, dict):
+            return JSONResponse({"error": "send a JSON object (Content-Type: application/json)"}, status_code=415)
+        if mywatch is None:
+            return _mywatch_off()
+        sym = body.get("symbol")
+        if action in ("add", "remove", "words") and not (isinstance(sym, str) and 0 < len(sym) <= 20):
+            return JSONResponse({"error": "symbol must be a stock symbol"}, status_code=400)
+        try:
+            if action == "add":
+                return mywatch.add(sym)
+            if action == "remove":
+                return mywatch.remove(sym)
+            if action == "words":
+                words = body.get("words")
+                if not (isinstance(words, str) and len(words) <= 400 or isinstance(words, list) and len(words) <= 20
+                        and all(isinstance(w, str) for w in words)):
+                    return JSONResponse({"error": "words must be a list or a comma-separated text"}, status_code=400)
+                return mywatch.set_words(sym, words)
+            if action == "read":
+                return mywatch.mark_read()
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        return JSONResponse({"error": f"unknown action {action}"}, status_code=404)
+
     @app.get("/api/watch")
     def watch_view(day: Optional[str] = None, limit: int = 500):
         """Breakout watch: ?day=YYYY-MM-DD (default today)&limit=500 - the newest signals with what followed,
@@ -368,7 +442,7 @@ def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] =
 
     @app.get("/api/state")
     def state(alerts_since: Optional[int] = None):
-        return engine.snapshot(alerts_since=alerts_since)
+        return snapshot(alerts_since=alerts_since)
 
     @app.get("/api/search")
     def search(q: str = ""):
@@ -627,6 +701,12 @@ def main() -> None:
         announce = AnnouncementManager(cfg, store=store, listing=Listing.from_csv(config.WATCHLIST_FILE),
                                        price_fn=engine.price_info, rules_path=cfg.ANNOUNCE_RULES_FILE)
         engine.announce_status = announce.brief
+    from screener.announcements import Listing
+    from screener.mywatchlist import MyWatchlist      # your own stocks (☆), separate from watchlist.csv
+    mywatch = MyWatchlist(cfg, config.DATA_DIR / ("my_watchlist.demo.json" if args.demo else "my_watchlist.json"),
+                          listing=announce.listing if announce is not None else Listing.from_csv(config.WATCHLIST_FILE),
+                          announce=announce, news=news, price_fn=engine.price_info)
+    engine.mywatch_status = mywatch.brief
     stocklist = None
     if not args.demo and store is not None:     # daily stock-list update (screener/stocklist.py): NSE + Dhan lists
         from screener.stocklist import StockListUpdater
@@ -685,7 +765,7 @@ def main() -> None:
     try:
         import uvicorn
         app = create_app(engine, cfg, settings_path, defaults, tokens=tokens, news=news, announce=announce,
-                         stocklist=stocklist, backfill=backfill, budget=budget)
+                         stocklist=stocklist, backfill=backfill, budget=budget, mywatch=mywatch)
         uvicorn.run(app, host=cfg.HOST, port=args.port, log_level="warning", ws_max_size=1 << 20,
                     log_config=None)                 # use our logging: JSON file, redaction
     finally:

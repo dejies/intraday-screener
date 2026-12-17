@@ -258,7 +258,7 @@ def cmd_backup(args) -> int:
         if p.exists():
             shutil.copy2(p, dest / name)
             copied.append(name)
-    for name in ("settings.json", "settings.demo.json"):
+    for name in ("settings.json", "settings.demo.json", "my_watchlist.json"):
         p = config.DATA_DIR / name
         if p.exists():
             shutil.copy2(p, dest / name)
@@ -285,7 +285,7 @@ def cmd_backup(args) -> int:
             shutil.rmtree(p)
         if old:
             print(f"Removed {len(old)} older backup(s), keeping {args.keep}.")
-    print("Restore: stop app.py, then copy the files back (market.sqlite to data/, settings*.json to data/).")
+    print("Restore: stop app.py, then copy the files back (market.sqlite, settings*.json and my_watchlist.json to data/).")
     return 0
 
 

@@ -207,8 +207,10 @@
     const meta = [esc(c.company || ""), esc(c.sector || ""), c.series && c.series !== "EQ" ? `series ${esc(c.series)}` : "",
       `${n} filing${n === 1 ? "" : "s"}`, strength && (c.sentiment === "bullish" || c.sentiment === "bearish" || c.sentiment === "mixed")
         ? `${strength} (${c.score > 0 ? "+" : ""}${c.score})` : "", c.routine ? `+${c.routine} routine` : ""].filter(Boolean).join(" · ");
+    const mw = window.MyWatchlist && window.MY_WATCHLIST_ON, on = mw && window.MyWatchlist.has(c.symbol);
+    const star = mw ? `<button class="anc-star ${on ? "on" : ""}" data-star="${esc(c.symbol)}" title="${on ? "On My watchlist: click to take it off" : "Add to My watchlist (the violet window follows its filings and headlines)"}">${on ? "★" : "☆"}</button>` : "";
     return `<article class="anc s-${esc(c.sentiment)} ${c.unseen ? "unseen" : ""} ${fresh.has(c.key) ? "fresh" : ""} ${c.alert ? "" : "quiet"}" data-key="${esc(c.key)}">
-      <div class="anc-top"><span class="sbadge s-${esc(c.sentiment)}">${icon} ${word}</span> ${symbol} ${priceHtml(c)}
+      <div class="anc-top"><span class="sbadge s-${esc(c.sentiment)}">${icon} ${word}</span> ${symbol}${star} ${priceHtml(c)}
         ${c.unseen ? '<span class="anw-new">new</span>' : ""}<span class="anc-time">${esc(c.updated)}</span></div>
       <div class="muted anc-meta">${meta}</div>
       ${c.band_note ? `<div class="anc-band">${esc(c.band_note)}</div>` : ""}
@@ -274,6 +276,8 @@
     renderHead();
   }
   body.addEventListener("click", async (e) => {
+    const st = e.target.closest("[data-star]");
+    if (st) { st.disabled = true; if (window.MyWatchlist) await window.MyWatchlist.toggle(st.dataset.star); render(); return; }
     const f = e.target.closest(".wseg button");
     if (f) { filter = f.dataset.f; store.set("anwFilter", filter); render(); return; }
     if (e.target.id === "anwCheck") {
@@ -291,6 +295,7 @@
       if (c && c.unseen) { markRead(c.ids); c.unseen = false; fresh.delete(c.key); if (brief && brief.unseen) brief.unseen--; render(); }
     }
   });
+  window.addEventListener("mywatchlist-change", () => { if (open) render(); });     // the ☆ on the cards
   search.addEventListener("input", () => { query = search.value.trim(); render(); });
   search.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && search.value) { e.stopPropagation(); search.value = ""; query = ""; render(); }
