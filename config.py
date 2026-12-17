@@ -447,3 +447,5 @@ BENCHMARK = {"name": "NIFTY 50", "security_id": "13", "segment": "IDX_I", "instr
 # --- Dashboard server ---------------------------------------------------------
 HOST = "127.0.0.1"              # local only
 PORT = 8050
+OPEN_AS_APP_WINDOW = True       # at start, open the dashboard in its own window (Edge / Chrome app mode, no
+                                # address bar); False = an ordinary browser tab. See launch.py for the desktop icon

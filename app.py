@@ -19,7 +19,6 @@ import logging
 import re
 import sys
 import threading
-import webbrowser
 from pathlib import Path
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -182,7 +181,7 @@ def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] =
         resp.headers["X-Request-ID"] = rid
         if request.url.path.startswith("/api/") or request.url.path in ("/", "/settings", "/health", "/backtests"):
             resp.headers["Cache-Control"] = "no-store"
-        elif request.url.path.startswith("/static/"):
+        elif request.url.path.startswith("/static/") or request.url.path in ("/manifest.webmanifest", "/favicon.ico"):
             # Ask the server each time (a 304 when unchanged), so a browser never keeps an old script after an
             # update; without this it guesses a lifetime and can run an old chart.js with a new app.js.
             resp.headers["Cache-Control"] = "no-cache"
@@ -211,6 +210,15 @@ def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] =
     @app.get("/backtests")
     def backtests_page():
         return FileResponse(static_dir / "backtests.html")
+
+    # Installable as an app (Edge / Chrome): its own window and icon, see launch.py
+    @app.get("/manifest.webmanifest")
+    def manifest():
+        return FileResponse(static_dir / "manifest.webmanifest", media_type="application/manifest+json")
+
+    @app.get("/favicon.ico")
+    def favicon():
+        return FileResponse(static_dir / "icons" / "app.ico", media_type="image/x-icon")
 
     @app.get("/api/backtests")
     def backtest_list():
@@ -672,7 +680,8 @@ def main() -> None:
     log.info("Dashboard on %s  (source: %s, universe: %s, %d symbols, history: %s)", url, client.label,
              args.universe, len(engine.symbols), store.label if store else "off")
     if not args.no_browser:
-        threading.Timer(1.5, lambda: webbrowser.open(url)).start()
+        from screener.app_window import open_app_window       # its own window when Edge / Chrome is there
+        threading.Timer(1.5, lambda: open_app_window(url, bool(getattr(cfg, "OPEN_AS_APP_WINDOW", True)))).start()
     try:
         import uvicorn
         app = create_app(engine, cfg, settings_path, defaults, tokens=tokens, news=news, announce=announce,
