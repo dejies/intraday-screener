@@ -140,3 +140,21 @@ def test_manifest_and_icons_are_served(stack):
         html = (ROOT / "static" / page).read_text(encoding="utf-8")
         assert '<link rel="manifest" href="/manifest.webmanifest">' in html and "/static/icons/icon.svg" in html, page
     json.loads((ROOT / "static" / "manifest.webmanifest").read_text(encoding="utf-8"))
+
+
+def test_an_open_page_learns_that_the_page_files_changed(tmp_path, stack):
+    """After an update the app window reconnects by itself and would keep running the old scripts; the snapshot's
+    page_version changes, and the page offers a reload."""
+    import app as app_mod
+    (tmp_path / "js").mkdir()
+    f = tmp_path / "js" / "app.js"
+    f.write_text("old")
+    v1 = app_mod.page_version(tmp_path, max_age=0)
+    assert v1 == app_mod.page_version(tmp_path, max_age=0)
+    f.write_text("new version")
+    assert app_mod.page_version(tmp_path, max_age=0) != v1
+    eng, c, cfg, app, path, syms = stack
+    from fastapi.testclient import TestClient
+    cl = TestClient(app)
+    assert cl.get("/api/state").json()["page_version"] == app_mod.page_version(config.ROOT / "static")
+    assert 'id="updateBanner"' in cl.get("/").text and "checkPageVersion(s.page_version)" in cl.get("/static/js/app.js").text
