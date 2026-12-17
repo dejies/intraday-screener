@@ -260,6 +260,7 @@ bullish and bearish tables in the terminal, and exits.
 | `ALERT_RULES` | see [Alert centre](#alert-centre) | switch an alert type off, or change its severity, threshold, scope or cooldown |
 | `MIN_DIRECTIONAL_VOTES` | 4 (of 7) | 5 for stricter bullish/bearish lists |
 | `EMA_STACK_VOTE`, `DAILY_EMA_STACK_VOTE` | True, True | `False` drops that EMA vote (each one removed lowers the maximum score of 9 by 1) |
+| `MY_WATCHLIST_DAYS`, `MY_WATCHLIST_MAX` | 3, 100 | how many days of filings and headlines the My watchlist window lists, and how many stocks it can hold |
 | `RVOL_ALERT_THRESHOLD` | 2.5 | how big a volume spike must be to alert |
 | `RVOL_ALERT_MIN_BAR_VALUE` | ₹25,00,000 | ignore spikes in stocks trading less than this per minute |
 | `DEEP_SCAN_MAX` | 800 | stocks in the full scan in all-NSE mode, picked by expected turnover today (fewer = fewer API calls; **600** keeps the app under Dhan's hourly limit, see [request limits](#dhan-request-limits-and-the-nightly-backfill)) |
@@ -582,6 +583,8 @@ The app must be running at night for this. On a Windows PC, set it not to sleep 
 | **Filter bar** | sector, strategy, minimum setup score, minimum Day RVOL, **Chg % from … to …** (change today vs the previous close), direction (vote bias). Applies to the candidate and vote tables. The Chg % band is checked on the server across every stock before the tables are cut to their row limit, and saved as a setting (`TABLE_CHG_PCT_MIN` / `MAX`); the others are remembered in this browser and filter the rows already on the page |
 | **Tabs** | All candidates · Strong Momentum · Early Breakout · Sector Leaders · Bullish / Bearish (votes) · Breakout watch · World news |
 | **Announcements** | floating window, bottom right: NSE corporate filings labelled bullish / bearish, one card per stock, with a search box; **N** opens / closes it ([details](#announcements-window-nse-corporate-filings)) |
+| **My watchlist** | violet floating window, bottom left: the filings and headlines about your own stocks (☆ on a chart panel or an Announcements card); **W** opens / closes it ([details](#my-watchlist-your-own-stocks-and-their-news)) |
+| **Update banner** | after an update (a `git pull`, a new version) the open page says *The screener was updated* with a **Reload** button, so it doesn't keep running the old page. Click the page once afterwards to switch sound back on |
 | **Tables** | click a header to sort (again to reverse, a third time for the default order); rows are updated in place, NEW / weakening / removed candidates are marked, rows with a fresh alert are highlighted |
 | **Stock chart** (click a stock) | The chart only: 1m / 5m / 15m candles with VWAP and EMA 9 / 20 / 50 / 200, volume with a *usual volume* line (RVOL baseline), an RVOL panel (volume ÷ usual), MACD, RSI and ADX / +DI / −DI panels, and a crosshair readout of every value. The times are shown right under the candles as well as at the bottom, with a tag at the hovered candle, and the values line stays at the top of the panel while you scroll. It reloads after each of its candles closes; the header shows the price and change. Candles come from `data/market.sqlite`: Dhan is asked only for the ones not stored yet, and from 16:05 (35 min after the close) until the next open not at all once the day's final candles are stored Link to it with `#stock=SYMBOL` |
 | **Alert bar** (bottom of the page) | the newest alert in one line, flashing in its severity colour, with the unread counts; click it, the 🔔 badge or press <kbd>A</kbd> to open the alert centre, <kbd>Esc</kbd> or <kbd>A</kbd> to close it, drag its top edge to resize (see [Alert centre](#alert-centre)) |
@@ -1070,6 +1073,39 @@ score +2, so open the filing before reading anything into it. NSE's feed holds t
 restarts at midnight: a filing made between 23:00 and midnight is never seen by a check (the next is at
 05:00), and filings made during market hours (there are many) show up at 15:30.
 
+## My watchlist (your own stocks and their news)
+
+**My watchlist** is your own list of stocks to follow, separate from `watchlist.csv` (the stocks the screener
+scans). Any listed NSE stock can be on it, also one the screener doesn't scan (it then gets news only, no
+chart). It is saved in `data/my_watchlist.json` (the demo uses `my_watchlist.demo.json`), so every browser
+and the app window share it, and `scripts/backup.sh` keeps a copy.
+
+- **Add or remove a stock:** the **☆ Add to My watchlist** button on a stock's chart panel (★ = on it; click
+  again to take it off), the ☆ on an Announcements card, or the box at the top of the window (type a symbol
+  or part of the company name and pick a suggestion). **×** on a stock removes it.
+- **The window:** a violet floating window, bottom left (**★ My watchlist**; <kbd>W</kbd> opens or closes it,
+  drag it by its title bar, double-click resets the place). It lists the news of the last 3 days
+  (`MY_WATCHLIST_DAYS`) about your stocks, newest first, under *All · Filings · Headlines*:
+  - **NSE filings** from the [Announcements window](#announcements-window-nse-corporate-filings)'s feed:
+    every filing that isn't routine, of any strength (bullish, bearish, *watch* and other), inside or outside
+    your price band. Duplicates are folded the same way.
+  - **Headlines** from the [World news](#world-news-tab) feeds that name the company: its name without
+    "Limited" (*Tata Motors*, *Bharti Airtel*; for "… India Limited" also without "India"), or the symbol in
+    capitals (*TATAMOTORS*, *ITC*). **✎** on a stock sets your own words instead, e.g. *TCS, Tata Consultancy*
+    or *L&T*, any case, whole words; *Company name* goes back to the default.
+- **New items:** an item is new when the app first sees it after you added the stock. A new one flashes the
+  window, opens it (untick *open on new items* to stop that), plays its own chime (three rising notes, or two
+  quick beeps with the *beep* sound; the dashboard's sound switch and the window's 🔔 must be on) and, while
+  the tab is in the background, sends a desktop notification if you allowed them. Closing the window or
+  *Mark all read* marks them read.
+- **Nothing extra is downloaded:** it reads the filings and headlines the app already fetches, at their
+  times (Announcements every 15 minutes 05:00–09:15 and 15:30–23:00; World news at `NEWS_FETCH_TIMES`).
+  No Dhan requests. Up to 100 stocks (`MY_WATCHLIST_MAX`).
+
+Headlines are matched by name, so an article that only says "the Tata group company" or "RIL" is missed
+until you add that word, and a common word in a company name can match unrelated news. Read the item
+before acting on it.
+
 ## Access-token auto-renewal
 
 Dhan access tokens last 24 hours. Dhan's `RenewToken` call swaps a token that's **still valid** for a
@@ -1155,6 +1191,7 @@ screener/candidates.py  candidate lifecycle (new / active / weakening / removed)
 screener/alerts.py      alert centre: transition rules, severity, dedup / cooldown, feed monitor, persistence
 screener/watch.py       Breakout watch: coiling / pressing a level before the break, and the measured hit rate
 screener/announcements.py  NSE corporate announcements: feed, rule engine, duplicate folding, per-stock cards, schedule
+screener/mywatchlist.py My watchlist: your own stocks (data/my_watchlist.json), their filings and the headlines naming them
 announcement_rules.json the bullish / bearish / watch / ignore rules for announcements (edit it)
 screener/dhan_client.py read-only DhanHQ v2 client (instruments, candles, LTP, company info)
 screener/dhan_budget.py the shared Dhan request budget: per-second/minute/hour/day counts in data/dhan_usage.sqlite, shared pause
@@ -1179,6 +1216,7 @@ screener/backtest.py    causal features, candle-close replay, trade simulation, 
 static/index.html       dashboard page; static/css/app.css; static/js/app.js (state, tables, alerts, detail)
 static/manifest.webmanifest, static/icons/  the app's name, colours and icon (window, taskbar, shortcuts)
 static/js/chart.js      SVG candle / volume / RVOL / MACD / RSI / ADX chart for the stock panel
+static/js/announce.js, static/js/mywatchlist.js  the floating Announcements and My watchlist windows
 static/settings.html    settings page (static/js/settings.js)
 static/backtests.html   saved backtest runs (static/js/backtests.js)
 tests/                  pytest suite

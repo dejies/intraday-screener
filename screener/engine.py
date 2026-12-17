@@ -747,6 +747,7 @@ class ScreenerEngine:
         self.token_status = None                # set by app.py in live mode: TokenManager.status
         self.news_status = None                 # set by app.py: NewsManager.brief (World news tab count)
         self.announce_status = None             # set by app.py: AnnouncementManager.brief (Announcements window)
+        self.mywatch_status = None              # set by app.py: MyWatchlist.brief (My watchlist window, ☆ buttons)
         self.alert_rules = AlertRules(cfg)
         self.monitor = SystemMonitor(cfg)
         self._strategy_meta = strat.strategy_meta(cfg)
@@ -874,6 +875,16 @@ class ScreenerEngine:
             return fn()
         except Exception as exc:
             log.warning("Announcements status failed: %s", exc)
+            return None
+
+    def _mywatch_status(self) -> dict | None:
+        fn = getattr(self, "mywatch_status", None)
+        if fn is None:
+            return None
+        try:
+            return fn()
+        except Exception as exc:
+            log.warning("My watchlist status failed: %s", exc)
             return None
 
     def price_info(self, symbol: str) -> dict:
@@ -1565,6 +1576,7 @@ class ScreenerEngine:
                 "dhan_usage": usage,
                 "news": self._news_status(),
                 "announce": self._announce_status(),
+                "mywatch": self._mywatch_status(),
                 "watch": self.watch.brief(),
                 "ready": self.ready,
                 "last_ltp_update": self.last_ltp_update.strftime("%H:%M:%S") if self.last_ltp_update else None,

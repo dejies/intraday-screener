@@ -614,6 +614,15 @@
   window.ScreenerSound = {
     on: () => !!(PREFS.sound && audioCtx),
     beep: (dir) => { if (PREFS.sound && audioCtx) beep({ severity: "HIGH", direction: dir === "down" ? "down" : "up" }, true); },
+    // My watchlist (mywatchlist.js): its own sound, three rising chimes (or two quick beeps), so you know it's your stocks
+    watch: () => {
+      if (!(PREFS.sound && audioCtx)) return;
+      lastBeep = Date.now();
+      try {
+        if (PREFS.soundStyle === "beep") { tone(660, 0, 0.18); tone(990, 0.22, 0.25); }
+        else { bell(659.25, 0, 1.2, 0.2); bell(783.99, 0.16, 1.2, 0.2); bell(1046.5, 0.32, 1.8, 0.22); }
+      } catch {}
+    },
   };
   async function unlockAudio() {
     try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); await audioCtx.resume(); } catch {}
@@ -1041,6 +1050,7 @@
     DETAIL.sym = sym; SELECTED = sym;
     if (changed) { DETAIL.chart = null; scheduleChart(null); $("detailBody").innerHTML = detailHtml(); $("detailTitle").textContent = sym; $("detailQuote").textContent = ""; }
     $("detail").hidden = false;
+    renderDetailStar();
     history.replaceState(null, "", `#stock=${encodeURIComponent(sym)}`);
     loadQuote();
     loadChart(true);
@@ -1057,6 +1067,24 @@
     if (Date.now() - DETAIL.at > 10000) loadQuote();
   }
   $("detailClose").addEventListener("click", closeDetail);
+  // ☆ / ★ on the chart panel: add the stock to My watchlist (mywatchlist.js), or take it off
+  function renderDetailStar() {
+    const b = $("detailStar"), mw = window.MyWatchlist;
+    b.hidden = !mw || !DETAIL.sym || !window.MY_WATCHLIST_ON;
+    if (b.hidden) return;
+    const on = mw.has(DETAIL.sym);
+    b.classList.toggle("on", on);
+    b.textContent = on ? "★ On My watchlist" : "☆ Add to My watchlist";
+    b.title = on ? "Click to take it off My watchlist" : "Follow its filings and headlines in the violet My watchlist window";
+  }
+  $("detailStar").addEventListener("click", async () => {
+    if (!DETAIL.sym || !window.MyWatchlist) return;
+    $("detailStar").disabled = true;
+    await window.MyWatchlist.toggle(DETAIL.sym);
+    $("detailStar").disabled = false;
+    renderDetailStar();
+  });
+  window.addEventListener("mywatchlist-change", renderDetailStar);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("detail").hidden && $("alertSettings").hidden) closeDetail(); });
   $("detailBody").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-iv]");
@@ -1210,10 +1238,23 @@
     $("errorList").innerHTML = s.errors.map((e) => `<li>${esc(e.time)} ${esc(e.message)}${e.count > 1 ? ` ×${e.count}` : ""}</li>`).join("");
   }
   const rerender = () => { if (lastState) renderAll(lastState); };
+  // An update changes the page files while this page stays open (the app window reconnects by itself): offer a reload,
+  // so it doesn't go on running the old scripts. Not automatic: after a reload, sound needs a click again.
+  let pageVersion = null;
+  function checkPageVersion(v) {
+    if (!v) return;
+    if (pageVersion === null) pageVersion = v;
+    else if (v !== pageVersion) $("updateBanner").hidden = false;
+  }
+  $("reloadPage").addEventListener("click", () => location.reload());
   function handleSnapshot(s) {
+    checkPageVersion(s.page_version);
     renderAll(s);
     ingestAlerts(s);
     if (window.AnnounceWindow) window.AnnounceWindow.updated(s.announce || null);
+    const mwOn = !!s.mywatch;                                  // the ☆ buttons show only when the server has it
+    if (window.MY_WATCHLIST_ON !== mwOn) { window.MY_WATCHLIST_ON = mwOn; renderDetailStar(); }
+    if (window.MyWatchlist) window.MyWatchlist.updated(s.mywatch || null);
     if (!booted) {
       booted = true;
       if (location.hash === "#test-alert") testAlert();

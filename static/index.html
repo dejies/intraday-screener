@@ -43,6 +43,7 @@
   <a href="/backtests" role="menuitem" title="Saved backtest runs (python backtest.py)">Backtests</a>
 </div>
 <div id="banner" class="banner" hidden></div>
+<div id="updateBanner" class="banner update" hidden>The screener was updated: <button id="reloadPage" class="primary">Reload</button> to use the new version (then click the page once to switch sound back on).</div>
 
 <main>
   <section class="panel search">
@@ -113,6 +114,7 @@
   <div class="drawer-head">
     <h2 id="detailTitle">Stock</h2>
     <span id="detailQuote"></span>
+    <button id="detailStar" class="star-btn" hidden>☆ Add to My watchlist</button>
     <button id="detailClose" class="tclose" title="Close (Esc)">×</button>
   </div>
   <div id="detailBody" class="drawer-body"></div>
@@ -157,6 +159,7 @@
 <script src="/static/js/news.js"></script>
 <script src="/static/js/watch.js"></script>
 <script src="/static/js/announce.js"></script>
+<script src="/static/js/mywatchlist.js"></script>
 <script src="/static/js/app.js"></script>
 </body>
 </html>

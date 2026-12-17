@@ -99,6 +99,12 @@ ANNOUNCE_MIN_WEIGHT = 2         # alert when the rules' score is at least this (
 ANNOUNCE_PRICE_BAND = True      # alert only for stocks inside MIN_PRICE / MAX_PRICE (when a band is set)
 ANNOUNCE_KEEP_DAYS = 30
 
+# My watchlist (screener/mywatchlist.py): your own stocks, separate from watchlist.csv, added and removed on the
+# dashboard (☆) and saved in data/my_watchlist.json. Its violet window lists their filings and the headlines
+# that name them, and chimes for new ones.
+MY_WATCHLIST_DAYS = 3           # filings and headlines of the last N days
+MY_WATCHLIST_MAX = 100          # stocks on it at most
+
 # --- Daily stock-list update (screener/stocklist.py) ---------------------------
 # Every morning: download NSE's stock lists + Dhan's instrument list, rebuild watchlist.csv (new listings in,
 # delisted stocks out, series and name changes) and switch the running screener to it, without a restart.
