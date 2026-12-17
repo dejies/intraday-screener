@@ -34,7 +34,7 @@ def snap(rows=None, cands=None, alerts=None, **meta):
 def test_normalise_keys_rows_and_lists():
     s = push.normalise(snap(cands=[{"symbol": "A", "ltp": 100.0, "rsi": 55.0, "setup_score": 70, "cand": {"strong_momentum": {"state": "new"}}}]))
     assert set(s["rows"]) == {"A", "B"} and s["rows"]["A"]["setup_score"] == 70 and "cand" not in s["rows"]["A"]
-    assert s["lists"] == {"bullish": ["A"], "bearish": [], "neutral": ["B"], "candidates": ["A"]}
+    assert s["lists"] == {"bullish": ["A"], "bearish": [], "neutral": ["B"], "candidates": ["A"], "mywatch_rows": []}
     assert s["cand"] == {"A": {"strong_momentum": {"state": "new"}}} and s["meta"] == {"now": "10:00:00"}
 
 

@@ -583,7 +583,7 @@ The app must be running at night for this. On a Windows PC, set it not to sleep 
 | **Filter bar** | sector, strategy, minimum setup score, minimum Day RVOL, **Chg % from … to …** (change today vs the previous close), direction (vote bias). Applies to the candidate and vote tables. The Chg % band is checked on the server across every stock before the tables are cut to their row limit, and saved as a setting (`TABLE_CHG_PCT_MIN` / `MAX`); the others are remembered in this browser and filter the rows already on the page |
 | **Tabs** | All candidates · Strong Momentum · Early Breakout · Sector Leaders · Bullish / Bearish (votes) · Breakout watch · World news |
 | **Announcements** | floating window, bottom right: NSE corporate filings labelled bullish / bearish, one card per stock, with a search box; **N** opens / closes it ([details](#announcements-window-nse-corporate-filings)) |
-| **My watchlist** | violet floating window, bottom left: the filings and headlines about your own stocks (☆ on a chart panel or an Announcements card); **W** opens / closes it ([details](#my-watchlist-your-own-stocks-and-their-news)) |
+| **My watchlist** | violet floating window, bottom left: your own stocks (☆ on a chart panel or an Announcements card) with the screener's indicators, and **📢** beside each symbol for its filings and headlines in a window of their own; **W** opens / closes it ([details](#my-watchlist-your-own-stocks-and-their-news)) |
 | **Update banner** | after an update (a `git pull`, a new version) the open page says *The screener was updated* with a **Reload** button, so it doesn't keep running the old page. Click the page once afterwards to switch sound back on |
 | **Tables** | click a header to sort (again to reverse, a third time for the default order); rows are updated in place, NEW / weakening / removed candidates are marked, rows with a fresh alert are highlighted |
 | **Stock chart** (click a stock) | The chart only: 1m / 5m / 15m candles with VWAP and EMA 9 / 20 / 50 / 200, volume with a *usual volume* line (RVOL baseline), an RVOL panel (volume ÷ usual), MACD, RSI and ADX / +DI / −DI panels, and a crosshair readout of every value. The times are shown right under the candles as well as at the bottom, with a tag at the hovered candle, and the values line stays at the top of the panel while you scroll. It reloads after each of its candles closes; the header shows the price and change. Candles come from `data/market.sqlite`: Dhan is asked only for the ones not stored yet, and from 16:05 (35 min after the close) until the next open not at all once the day's final candles are stored Link to it with `#stock=SYMBOL` |
@@ -1064,6 +1064,10 @@ links as its "Corporate announcements" RSS) with a plain download: no Dhan reque
 - **Using the window:** drag it by the title bar (double-click resets the place), **N** opens or closes it,
   closing it or *Mark all read* marks the alerts read, and a click on an unread card marks that one. Symbols the
   screener follows open the stock detail panel; *filing ↗* opens the PDF on NSE.
+- **Where it opens:** left in the top half of the screen, the window hangs from its title bar and opens
+  downwards; in the bottom half it sits on its bottom edge and opens upwards. Either way it is only as tall as
+  the room there (the list scrolls), so the title bar stays on screen and you can always close it again. The
+  same goes for the My watchlist windows, and the window you last clicked comes in front of the others.
 - **Settings page:** *Announcements* (all of the above; switching it off needs a restart). Kept for 30 days
   (`ANNOUNCE_KEEP_DAYS`) in the database's `announcements` table (schema v10).
 
@@ -1082,10 +1086,17 @@ and the app window share it, and `scripts/backup.sh` keeps a copy.
 
 - **Add or remove a stock:** the **☆ Add to My watchlist** button on a stock's chart panel (★ = on it; click
   again to take it off), the ☆ on an Announcements card, or the box at the top of the window (type a symbol
-  or part of the company name and pick a suggestion). **×** on a stock removes it.
+  or part of the company name and pick a suggestion). **×** at the end of a row removes it.
 - **The window:** a violet floating window, bottom left (**★ My watchlist**; <kbd>W</kbd> opens or closes it,
-  drag it by its title bar, double-click resets the place). It lists the news of the last 3 days
-  (`MY_WATCHLIST_DAYS`) about your stocks, newest first, under *All · Filings · Headlines*:
+  drag it by its title bar, double-click resets the place; see [where it opens](#announcements-window-nse-corporate-filings)).
+  It is a table of your stocks, one row each, with the same live columns as the screener's tables: setup score,
+  strategies, LTP, Chg %, RVOL, vs Sector, Sector RS, MACD, RSI, DMI · ADX, VWAP %, EMA 5m and Break. Click a
+  column to sort, a symbol to open its chart panel. A stock the screener doesn't scan is marked *not scanned*
+  and has news only (dashes in the indicator columns).
+- **📢 beside the symbol** (*📢 3 · 1 new*: its items in the last 3 days, and how many are new) opens that
+  stock's news in a window of its own, top right; *📢 all news* under the table opens everyone's. ✎ next to
+  it sets the words its headlines are matched on (below). The news window lists the news of the last 3 days
+  (`MY_WATCHLIST_DAYS`), newest first, under *All · Filings · Headlines*; <kbd>Esc</kbd> or × closes it:
   - **NSE filings** from the [Announcements window](#announcements-window-nse-corporate-filings)'s feed:
     every filing that isn't routine, of any strength (bullish, bearish, *watch* and other), inside or outside
     your price band. Duplicates are folded the same way.
@@ -1094,10 +1105,11 @@ and the app window share it, and `scripts/backup.sh` keeps a copy.
     capitals (*TATAMOTORS*, *ITC*). **✎** on a stock sets your own words instead, e.g. *TCS, Tata Consultancy*
     or *L&T*, any case, whole words; *Company name* goes back to the default.
 - **New items:** an item is new when the app first sees it after you added the stock. A new one flashes the
-  window, opens it (untick *open on new items* to stop that), plays its own chime (three rising notes, or two
-  quick beeps with the *beep* sound; the dashboard's sound switch and the window's 🔔 must be on) and, while
-  the tab is in the background, sends a desktop notification if you allowed them. Closing the window or
-  *Mark all read* marks them read.
+  window, opens the news window (for that stock when only one has new news, otherwise all of them; untick
+  *open on new news* to stop that), plays its own chime (three rising notes, or two quick beeps with the
+  *beep* sound; the dashboard's sound switch and the window's 🔔 must be on) and, while the tab is in the
+  background, sends a desktop notification if you allowed them. Closing a stock's news window or its
+  *Mark read* marks that stock's news read; *Mark all read* under the table marks everyone's.
 - **Nothing extra is downloaded:** it reads the filings and headlines the app already fetches, at their
   times (Announcements every 15 minutes 05:00–09:15 and 15:30–23:00; World news at `NEWS_FETCH_TIMES`).
   No Dhan requests. Up to 100 stocks (`MY_WATCHLIST_MAX`).
@@ -1217,6 +1229,7 @@ static/index.html       dashboard page; static/css/app.css; static/js/app.js (st
 static/manifest.webmanifest, static/icons/  the app's name, colours and icon (window, taskbar, shortcuts)
 static/js/chart.js      SVG candle / volume / RVOL / MACD / RSI / ADX chart for the stock panel
 static/js/announce.js, static/js/mywatchlist.js  the floating Announcements and My watchlist windows
+static/js/floatwin.js   dragging and placing those windows (top half opens downwards, bottom half upwards)
 static/settings.html    settings page (static/js/settings.js)
 static/backtests.html   saved backtest runs (static/js/backtests.js)
 tests/                  pytest suite

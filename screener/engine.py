@@ -1561,6 +1561,8 @@ class ScreenerEngine:
             if band != (None, None):                 # view filter: before the cut, so every match can show
                 bull, bear, rest = ([r for r in t if in_chg_band(r, band)] for t in (bull, bear, rest))
             m = c.DASHBOARD_MAX_ROWS
+            mywatch = self._mywatch_status()
+            watched = set((mywatch or {}).get("symbols") or ())
             return _clean({
                 **self._extra_status(),
                 "counts": {"bullish": len(bull), "bearish": len(bear), "neutral": len(rest), "rows": len(self.rows)},
@@ -1576,7 +1578,8 @@ class ScreenerEngine:
                 "dhan_usage": usage,
                 "news": self._news_status(),
                 "announce": self._announce_status(),
-                "mywatch": self._mywatch_status(),
+                "mywatch": mywatch,
+                "mywatch_rows": _slim([r for r in self.rows if r["symbol"] in watched]),   # My watchlist window
                 "watch": self.watch.brief(),
                 "ready": self.ready,
                 "last_ltp_update": self.last_ltp_update.strftime("%H:%M:%S") if self.last_ltp_update else None,

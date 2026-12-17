@@ -20,8 +20,6 @@
   let data = null, day = "", filter = store.get("anwFilter") || "alerts", showOut = false, showRules = false;
   let open = store.get("anwOpen") === "1", sound = store.get("anwSound") !== "0", autoOpen = store.get("anwAutoOpen") !== "0";
   let known = null, brief = null, timer = null, busy = false, fresh = new Set(), message = "", query = "";
-  let pos = null;
-  try { pos = JSON.parse(store.get("anwPos") || "null"); } catch { pos = null; }
 
   const win = document.createElement("section");
   win.id = "annWin"; win.className = "anw"; win.hidden = true;
@@ -44,40 +42,10 @@
   // The search box stays put while the rest re-renders (every minute), so typing is never interrupted
   const view = win.querySelector("#anwView"), search = win.querySelector("#anwSearch");
 
-  // ---------------------------------------------------------------- position (anchored to the bottom-right corner)
-  function place() {
-    const vw = window.innerWidth, vh = window.innerHeight, w = win.offsetWidth || 400, hh = head.offsetHeight || 38;
-    if (pos) {
-      pos.right = Math.max(0, Math.min(pos.right, vw - Math.min(w, vw)));
-      pos.bottom = Math.max(0, Math.min(pos.bottom, vh - hh));
-      win.style.right = `${pos.right}px`; win.style.bottom = `${pos.bottom}px`;
-    } else { win.style.right = ""; win.style.bottom = ""; }
-    const bottom = pos ? pos.bottom : parseFloat(getComputedStyle(win).bottom) || 54;
-    body.style.maxHeight = `${Math.max(140, Math.min(vh * 0.7, vh - bottom - hh - 12))}px`;
-  }
-  let drag = null;
-  head.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0 || e.target.closest("#anwSound")) return;
-    const r = win.getBoundingClientRect();
-    drag = { x: e.clientX, y: e.clientY, r, moved: false, id: e.pointerId };
-  });
-  window.addEventListener("pointermove", (e) => {
-    if (!drag || e.pointerId !== drag.id) return;
-    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-    if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 5) return;
-    if (!drag.moved) { drag.moved = true; win.classList.add("dragging"); try { head.setPointerCapture(drag.id); } catch { /* ok */ } }
-    pos = { right: window.innerWidth - (drag.r.right + dx), bottom: window.innerHeight - (drag.r.bottom + dy) };
-    place();
-  });
-  const endDrag = () => {
-    if (!drag) return;
-    if (drag.moved) { store.set("anwPos", JSON.stringify(pos)); win.classList.remove("dragging"); win._justDragged = true; setTimeout(() => { win._justDragged = false; }, 0); }
-    drag = null;
-  };
-  window.addEventListener("pointerup", endDrag);
-  window.addEventListener("pointercancel", endDrag);
-  head.addEventListener("dblclick", (e) => { if (!e.target.closest("button")) { pos = null; store.set("anwPos", "null"); place(); } });
-  window.addEventListener("resize", place);
+  // ---------------------------------------------------------------- position: dragged by the title bar (floatwin.js);
+  // in the top half of the screen it opens downwards, so the title bar stays on screen
+  const fw = window.FloatWin(win, head, body, { key: "anwPos", side: "right", ignore: "#anwSound" });
+  const place = fw.place;
 
   // ---------------------------------------------------------------- open / close
   function setOpen(v, byUser = false) {
@@ -91,7 +59,7 @@
     else { clearInterval(timer); timer = null; fresh.clear(); }
     place();
   }
-  win.querySelector("#anwToggle").addEventListener("click", () => { if (!win._justDragged) setOpen(!open, true); });
+  win.querySelector("#anwToggle").addEventListener("click", () => { if (!fw.justDragged()) setOpen(!open, true); });
   const renderSound = () => {
     const b = win.querySelector("#anwSound");
     const on = window.ScreenerSound && window.ScreenerSound.on();
@@ -140,6 +108,7 @@
     if (sound && window.ScreenerSound) window.ScreenerSound.beep(bull ? "up" : "down");
     win.classList.remove("flash"); void win.offsetWidth; win.classList.add("flash");
     if (autoOpen && !open) setOpen(true);
+    fw.raise();                                           // new filings come to the front
   }
   const words = () => query.toLowerCase().split(/\s+/).filter(Boolean);
   function haystack(c) {                                // what the search looks in, built once per card

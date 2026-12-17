@@ -259,6 +259,17 @@
     ["Break", breakCell],
     ["Since", (r) => { const c = lifeOf(r); return c ? `<span title="${esc(stateTip(c))}">${esc(c.first)}</span>` : "—"; }],
   ];
+  // My watchlist (mywatchlist.js): your stocks with the same indicator cells as the tables. A stock the screener doesn't
+  // scan has no row: its symbol and news link only. `watchExtra` adds the 📢 news link and ✎ next to the symbol.
+  let watchExtra = () => "";
+  const WATCH_COLS = [
+    ["Symbol", (r) => `${r._missing ? `<b title="${esc(`${r.company || r.symbol}: not in the screener's scan, so news only`)}">${esc(r.symbol)}</b><span class="tag off">not scanned</span>`
+      : `${symLink(r.symbol)}${seriesTag(r.series)}`}${watchExtra(r.symbol)}`],
+    ["Setup score", setupCell], ["Strategies", stratTags],
+    col("LTP"), col("Chg %"), col("RVOL day · 5m"), col("vs Sector"), col("Sector RS"),
+    col("MACD"), col("RSI"), col("DMI · ADX"), col("VWAP %"), col("EMA 5m"), ["Break", breakCell],
+    ["", (r) => `<button class="mwc-btn" data-remove="${esc(r.symbol)}" title="Remove ${esc(r.symbol)} from My watchlist">×</button>`],
+  ].map(([h, f]) => [h, h === "Symbol" || h === "" ? f : (r) => (r._missing ? '<span class="muted">—</span>' : f(r))]);
 
   // ---------- tables: rows keyed by symbol; only cells whose content changed are rewritten ----------
   const SORT = (() => { try { return JSON.parse(store.get("tableSort") || "{}") || {}; } catch { return {}; } })();
@@ -327,7 +338,7 @@
       const cls = [(rowClass ? rowClass(r) : r.top ? "top" : ""), r.symbol && recentAlert(r.symbol) ? "flash" : "",
         r.symbol && r.symbol === SELECTED ? "selected" : ""].filter(Boolean).join(" ");
       if (tr.className !== cls) tr.className = cls;
-      const tip = r.symbol ? rowTip(r) : "";
+      const tip = r.symbol && !r._missing ? rowTip(r) : "";
       if (tr._tip !== tip) { tr.title = tip; tr._tip = tip; }
       next.set(k, tr);
       if (tbody.children[next.size - 1] !== tr) tbody.insertBefore(tr, tbody.children[next.size - 1] || null);
@@ -350,7 +361,7 @@
     if (e.target.closest("a, button, input, select, th, label")) return;
     const tr = e.target.closest("tr[data-key]");
     const table = tr && tr.closest("table");
-    if (!table || table.id === "sectorTable") return;
+    if (!table || table.id === "sectorTable" || tr.classList.contains("nodetail")) return;
     openDetail(tr.dataset.key);
   });
 
@@ -1067,6 +1078,12 @@
     if (Date.now() - DETAIL.at > 10000) loadQuote();
   }
   $("detailClose").addEventListener("click", closeDetail);
+  window.ScreenerTable = {
+    renderWatch(el, rows, extra) {
+      watchExtra = extra || (() => "");
+      renderTable(el, rows, WATCH_COLS, "No stocks on My watchlist.", (r) => (r._missing ? "nodetail missing" : ""));
+    },
+  };
   // ☆ / ★ on the chart panel: add the stock to My watchlist (mywatchlist.js), or take it off
   function renderDetailStar() {
     const b = $("detailStar"), mw = window.MyWatchlist;
@@ -1232,6 +1249,7 @@
     renderScan(s);
     if (!legendDone && s.config) { renderLegend(s.config); legendDone = true; }
     refreshDetailIfNeeded(s);
+    if (window.MyWatchlist) window.MyWatchlist.rowsUpdated(s.mywatch_rows || []);
 
     $("errorsPanel").hidden = !s.errors.length;
     $("errorCount").textContent = `(${s.errors.length})`;
@@ -1277,7 +1295,7 @@
   }
   function snapshotFromState(alerts) {
     const list = (name) => (STATE.lists[name] || []).map((sym) => STATE.rows[sym]).filter(Boolean);
-    return { ...STATE.meta, bullish: list("bullish"), bearish: list("bearish"), neutral: list("neutral"),
+    return { ...STATE.meta, bullish: list("bullish"), bearish: list("bearish"), neutral: list("neutral"), mywatch_rows: list("mywatch_rows"),
       candidates: (STATE.lists.candidates || []).filter((sym) => STATE.rows[sym])
         .map((sym) => ({ ...STATE.rows[sym], cand: STATE.cand[sym] || {} })), alerts };
   }

@@ -435,15 +435,25 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .mww-add button, .mww-foot button, .mww-words button { padding: 3px 10px; font-size: 12px; }
 .mww-msg { margin: 4px 10px; padding: 4px 8px; border-radius: 6px; background: var(--bear-bg); color: var(--bear); font-size: 12px; }
 .mww-pad { margin: 6px 10px; }
-.mww-stocks { display: flex; flex-wrap: wrap; gap: 5px; padding: 4px 10px 6px; }
-.mwc { display: inline-flex; align-items: center; gap: 4px; padding: 2px 3px 2px 8px; border-radius: 999px; border: 1px solid var(--mw-line);
-  background: var(--mw-bg); font-size: 12px; white-space: nowrap; }
-.mwc.editing { outline: 2px solid var(--mw); }
-.mwc .sym, .mwc b { font-weight: 700; }
-.mwc-px { font-variant-numeric: tabular-nums; }
-.mwc-n { background: var(--mw); color: #fff; border-radius: 999px; padding: 0 6px; font-size: 10.5px; font-weight: 600; }
 .mwc-btn { border: 0; background: transparent; padding: 0 4px; font-size: 13px; line-height: 1; color: var(--muted); border-radius: 50%; }
-.mwc-btn:hover { color: var(--text); background: var(--panel); }
+.mwc-btn:hover { color: var(--text); background: var(--chip); }
+/* open, the window holds a table with the screener's indicator columns */
+.mww.open:not(.mwn) { width: min(1440px, calc(100vw - 32px)); }   /* the indicator table; narrower screens scroll it sideways */
+.mww-table { margin: 2px 8px 4px; }
+.mww-table table { font-size: 12px; }
+.mww-table th, .mww-table td { padding: 4px 6px; white-space: nowrap; }
+.mww-table tr.missing td { color: var(--muted); }
+.mw-news { margin-left: 6px; padding: 0 7px; border-radius: 999px; font-size: 11.5px; text-decoration: none; white-space: nowrap;
+  background: var(--mw-bg); color: var(--mw); border: 1px solid var(--mw-line); }
+.mw-news:hover { border-color: var(--mw); }
+.mw-news.has-new { background: var(--mw); color: #fff; border-color: var(--mw); font-weight: 600; }
+.mw-news.none { opacity: .6; }
+/* the news window of one stock (or all), opened from 📢 */
+.mwn { left: auto; bottom: auto; right: 24px; top: 64px; width: min(540px, calc(100vw - 24px)); }
+.anw.fw-front, .mww.fw-front { z-index: 19; }   /* the floating window last clicked or opened; still under menus and dialogs */
+.mwn-title { display: inline-flex; gap: 6px; align-items: baseline; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mwn-co { font-weight: 400; }
+.mwn .mww-bar { display: flex; gap: 10px; align-items: center; padding-top: 8px; }
 .mww-words { margin: 0 10px 6px; padding: 6px 8px; border: 1px solid var(--mw-line); border-radius: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .mww-words label { display: flex; gap: 6px; align-items: center; flex: 1 1 100%; }
 .mww-bar { padding: 2px 10px 6px; }
@@ -473,5 +483,6 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .anc-star.on { color: var(--mw); }
 @media (max-width: 700px) {
   .mww { left: 12px; width: calc(100vw - 24px); bottom: calc(var(--dock-h, 42px) + 60px); }   /* above the Announcements bar */
+  .mwn { left: auto; right: 12px; bottom: auto; }
   .mww-title { padding: 6px 4px; }
 }

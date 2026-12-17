@@ -344,7 +344,7 @@ def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] =
 
     @app.post("/api/mywatchlist/{action}")
     async def mywatchlist_change(action: str, request: Request):
-        """add / remove {"symbol"}, words {"symbol", "words": [..] or "a, b"}, read {} (marks everything read)."""
+        """add / remove {"symbol"}, words {"symbol", "words": [..] or "a, b"}, read {} (everything) or {"symbol"} (its news)."""
         body = await json_body(request)
         if body is None or not isinstance(body, dict):
             return JSONResponse({"error": "send a JSON object (Content-Type: application/json)"}, status_code=415)
@@ -365,7 +365,9 @@ def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] =
                     return JSONResponse({"error": "words must be a list or a comma-separated text"}, status_code=400)
                 return mywatch.set_words(sym, words)
             if action == "read":
-                return mywatch.mark_read()
+                if sym is not None and not (isinstance(sym, str) and 0 < len(sym) <= 20):
+                    return JSONResponse({"error": "symbol must be a stock symbol"}, status_code=400)
+                return mywatch.mark_read(sym)
         except ValueError as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
         return JSONResponse({"error": f"unknown action {action}"}, status_code=404)
