@@ -2,7 +2,8 @@
 // one card per stock and session (GET /api/announcements). The dashboard push carries a brief (newest alert id,
 // unread count); a new alert beeps (the dashboard's sound switch), flashes the window and opens it. The window can
 // be dragged by its title bar, opened / closed with N, and remembers where it was. Closing it marks what it
-// showed as read. Symbols the screener follows open the stock detail panel (app.js handles a.sym clicks).
+// showed as read. Symbols the screener follows open the stock detail panel (app.js handles a.sym clicks). The search
+// box at the top finds a stock or a word in the session's filings: symbol, company, sector, subject, text, rule.
 (() => {
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const num = (v, d = 2) => (v === null || v === undefined || Number.isNaN(v)) ? "—"
@@ -18,7 +19,7 @@
 
   let data = null, day = "", filter = store.get("anwFilter") || "alerts", showOut = false, showRules = false;
   let open = store.get("anwOpen") === "1", sound = store.get("anwSound") !== "0", autoOpen = store.get("anwAutoOpen") !== "0";
-  let known = null, brief = null, timer = null, busy = false, fresh = new Set(), message = "";
+  let known = null, brief = null, timer = null, busy = false, fresh = new Set(), message = "", query = "";
   let pos = null;
   try { pos = JSON.parse(store.get("anwPos") || "null"); } catch { pos = null; }
 
@@ -31,9 +32,17 @@
       <span class="anw-counts" id="anwCounts"></span>
       <button class="anw-icon" id="anwSound" title="Sound for new announcement alerts (uses the dashboard's sound switch)">🔔</button>
     </div>
-    <div class="anw-body" id="anwBody" hidden></div>`;
+    <div class="anw-body" id="anwBody" hidden>
+      <div class="anw-search" id="anwSearchRow" hidden>
+        <input id="anwSearch" type="search" placeholder="Search symbol, company or filing text" autocomplete="off" spellcheck="false"
+          aria-label="Search the announcements">
+      </div>
+      <div id="anwView"></div>
+    </div>`;
   document.body.appendChild(win);
   const head = win.querySelector("#anwHead"), body = win.querySelector("#anwBody");
+  // The search box stays put while the rest re-renders (every minute), so typing is never interrupted
+  const view = win.querySelector("#anwView"), search = win.querySelector("#anwSearch");
 
   // ---------------------------------------------------------------- position (anchored to the bottom-right corner)
   function place() {
@@ -132,14 +141,25 @@
     win.classList.remove("flash"); void win.offsetWidth; win.classList.add("flash");
     if (autoOpen && !open) setOpen(true);
   }
-  function visibleCards() {
-    const cards = (data && data.cards) || [];
+  const words = () => query.toLowerCase().split(/\s+/).filter(Boolean);
+  function haystack(c) {                                // what the search looks in, built once per card
+    if (c._hay === undefined) {
+      c._hay = [c.symbol, c.company, c.sector, ...(c.events || []).flatMap((e) =>
+        [e.subject, e.text, ...(e.rules || []).map((r) => r.label)])].map((x) => String(x ?? "").toLowerCase()).join("\u0001");
+    }
+    return c._hay;
+  }
+  const inTab = (c, f) => (f === "alerts" ? c.alert
+    : f === "bullish" ? c.sentiment === "bullish" || c.sentiment === "mixed"
+      : f === "bearish" ? c.sentiment === "bearish" || c.sentiment === "mixed"
+        : c.sentiment === "watch" || c.sentiment === "other");
+  function visibleCards(f = filter) {
+    const cards = (data && data.cards) || [], w = words();
     return cards.filter((c) => {
-      if (c.in_band === false && !showOut) return false;
-      if (filter === "alerts") return c.alert;
-      if (filter === "bullish") return c.sentiment === "bullish" || c.sentiment === "mixed";
-      if (filter === "bearish") return c.sentiment === "bearish" || c.sentiment === "mixed";
-      return c.sentiment === "watch" || c.sentiment === "other";
+      // a search also finds stocks outside your price band: you asked for that stock
+      if (w.length) { const h = haystack(c); if (!w.every((x) => h.includes(x))) return false; }
+      else if (c.in_band === false && !showOut) return false;
+      return inTab(c, f);
     });
   }
   async function markRead(ids) {
@@ -219,28 +239,30 @@
   }
   function render() {
     if (!open || !data) { renderHead(); return; }
-    if (!data.available) { body.innerHTML = `<p class="muted anw-pad">${esc(data.reason || "Announcements aren't available.")}</p>`; return; }
-    const cards = visibleCards(), c = data.counts || {}, all = data.cards || [];
-    const n = {
-      alerts: all.filter((x) => x.alert).length,
-      bullish: all.filter((x) => (x.sentiment === "bullish" || x.sentiment === "mixed") && (showOut || x.in_band !== false)).length,
-      bearish: all.filter((x) => (x.sentiment === "bearish" || x.sentiment === "mixed") && (showOut || x.in_band !== false)).length,
-      other: all.filter((x) => (x.sentiment === "watch" || x.sentiment === "other") && (showOut || x.in_band !== false)).length,
-    };
+    if (!data.available) {
+      win.querySelector("#anwSearchRow").hidden = true;
+      view.innerHTML = `<p class="muted anw-pad">${esc(data.reason || "Announcements aren't available.")}</p>`; return;
+    }
+    win.querySelector("#anwSearchRow").hidden = false;
+    const cards = visibleCards(), c = data.counts || {};
+    const n = Object.fromEntries(FILTERS.map(([k]) => [k, visibleCards(k).length]));
     const st = data.settings || {};
     const days = (data.days || []).map((d) => `<option value="${esc(d)}" ${d === data.day ? "selected" : ""}>${esc(d === data.current ? `${d} (now)` : d)}</option>`).join("");
     const errors = (data.rules && data.rules.errors) || [];
     const gap = data.last && data.last.gap;
-    const empty = filter === "alerts"
-      ? `No alerts for this session yet${n.bullish + n.bearish ? ` (${n.bullish + n.bearish} weaker bullish / bearish filings under the other tabs)` : ""}.`
-      : "Nothing here.";
-    body.innerHTML = `
+    const elsewhere = FILTERS.filter(([k]) => k !== filter && n[k]).map(([k, t]) => `${n[k]} under ${t}`).join(" · ");
+    const empty = words().length
+      ? `No ${filter === "alerts" ? "alert" : "filing"} here matches “${esc(query)}”${elsewhere ? `: ${elsewhere}` : " in this session (try another session)"}.`
+      : filter === "alerts"
+        ? `No alerts for this session yet${n.bullish + n.bearish ? ` (${n.bullish + n.bearish} weaker bullish / bearish filings under the other tabs)` : ""}.`
+        : "Nothing here.";
+    view.innerHTML = `
       <div class="anw-bar"><span class="wseg" role="group" aria-label="Show">${FILTERS.map(([k, t]) => `<button data-f="${k}" aria-pressed="${filter === k}">${t} <span class="n">${n[k]}</span></button>`).join("")}</span>
         <select id="anwDay" title="Session: filings made after one session opens belong to the next">${days}</select></div>
       <div class="anw-status muted">${statusHtml()} <button id="anwCheck" ${data.busy ? "disabled" : ""} title="Check the NSE feed now (works outside the check times too)">Check now</button>${message ? ` <span>${esc(message)}</span>` : ""}</div>
       ${errors.length ? `<div class="banner error anw-pad">Rules file problem: ${errors.map(esc).join("; ")}</div>` : ""}
       ${gap ? `<div class="banner anw-pad">${esc(gap)}</div>` : ""}
-      ${c.outside_band ? `<div class="muted anw-pad">${c.outside_band} stock${c.outside_band === 1 ? "" : "s"} outside your price band (₹${num(st.min_price, 0)}–${st.max_price ? "₹" + num(st.max_price, 0) : "any"}) ${showOut ? "shown" : "hidden"} · <a href="#" id="anwOut">${showOut ? "hide" : "show"}</a></div>` : ""}
+      ${c.outside_band && !words().length ? `<div class="muted anw-pad">${c.outside_band} stock${c.outside_band === 1 ? "" : "s"} outside your price band (₹${num(st.min_price, 0)}–${st.max_price ? "₹" + num(st.max_price, 0) : "any"}) ${showOut ? "shown" : "hidden"} · <a href="#" id="anwOut">${showOut ? "hide" : "show"}</a></div>` : ""}
       <div class="anw-list">${cards.map(cardHtml).join("") || `<p class="muted anw-pad">${empty}</p>`}</div>
       <div class="anw-foot muted">
         <button id="anwRead" ${c.unseen ? "" : "disabled"}>Mark all read</button>
@@ -268,6 +290,10 @@
       const c = (data.cards || []).find((x) => x.key === card.dataset.key);
       if (c && c.unseen) { markRead(c.ids); c.unseen = false; fresh.delete(c.key); if (brief && brief.unseen) brief.unseen--; render(); }
     }
+  });
+  search.addEventListener("input", () => { query = search.value.trim(); render(); });
+  search.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && search.value) { e.stopPropagation(); search.value = ""; query = ""; render(); }
   });
   body.addEventListener("change", (e) => {
     if (e.target.id === "anwDay") { day = e.target.value === (data && data.current) ? "" : e.target.value; load(); }

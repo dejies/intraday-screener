@@ -196,6 +196,9 @@ def _fields() -> list[dict]:
           GROUPS[8], min=0, max=720),
         F("TOKEN_RENEW_RETRY_MINUTES", "After a failed renewal, retry every (min)", "int", GROUPS[8], min=1, max=120),
 
+        F("OPEN_AS_APP_WINDOW", "Open the dashboard in its own window at start (no address bar)", "bool", GROUPS[9],
+          restart=True, help="Edge or Chrome app mode, with its own taskbar icon; off = an ordinary browser tab. "
+                             "The desktop icon (scripts\\install_shortcuts.bat) opens it this way too"),
         F("TABLE_CHG_PCT_MIN", "Tables: change % today from (blank = no limit)", "float", GROUPS[9], min=-100, max=100,
           nullable=True, help="also in the dashboard's filter bar; affects only what the tables list"),
         F("TABLE_CHG_PCT_MAX", "Tables: change % today to (blank = no limit)", "float", GROUPS[9], min=-100, max=100,

@@ -62,6 +62,8 @@ python3 -m venv .venv                      # private Python environment for this
 
 Anywhere else this README says `.venv/bin/python`, use `scripts\run.bat` or `.venv\Scripts\python`.
 Windows specifics:
+- **Desktop icon:** `scripts\install_shortcuts.bat` makes an **Intraday Screener** icon that starts the
+  screener if needed and opens it in its own window, like an app (see [7. Start it](#7-start-it)).
 - **Ctrl+C:** stop the app with Ctrl+C. Windows then asks *Terminate batch job (Y/N)?*; the app has
   already shut down by then, so either answer is fine.
 - **Sleep:** while the live app runs it keeps the PC from idle-sleeping (`PREVENT_SLEEP`). Closing the
@@ -163,17 +165,38 @@ switches to the new list without a restart (see [Daily stock-list update](#daily
 
 The terminal prints a line like
 `Dashboard on http://127.0.0.1:8050 (source: Dhan (live), universe: watchlist, 50 symbols, history: market.sqlite)`
-and opens your browser. Use `--no-browser` to skip that, then open the address yourself.
+and opens the dashboard in its own window: no address bar or tabs, its own icon in the taskbar (Edge's or
+Chrome's app mode; with neither, or `OPEN_AS_APP_WINDOW = False`, an ordinary browser tab). Use
+`--no-browser` to skip that, then open the address yourself.
 The server listens on your machine only (`127.0.0.1`).
 
-**In the browser:**
+**Open it from an icon, like an app (Windows):** make the icons once, in the project folder:
 
-1. Click **Enable sound & notifications** once, and allow notifications if the browser asks. Browsers
+| Command | What it does |
+|---|---|
+| `scripts\install_shortcuts.bat` | an **Intraday Screener** icon on the desktop and in the Start menu |
+| `scripts\install_shortcuts.bat -AppArgs "--universe nse"` | the same, and the icon starts all-NSE mode (any `app.py` arguments; default: your saved settings) |
+| `scripts\install_shortcuts.bat -Startup` | also start the screener, without opening the window, when you log in to Windows |
+| `scripts\install_shortcuts.bat -Remove` | remove the icons again |
+
+Double-click the icon. If the screener isn't running, it starts it in a console window, minimised in the
+taskbar (its log is there, and **Ctrl+C** in it stops the screener), waits until it answers (up to 3 minutes)
+and opens the window. If it is already running, it only opens the window. **Closing the window doesn't stop
+the screener**, so the nightly backfill keeps running; the icon opens it again. To keep it on the taskbar,
+right-click the open window's taskbar icon and choose **Pin to taskbar** (pinning the desktop shortcut instead
+gives a second, separate taskbar icon). Problems are written to `logs\launch.log` and shown in a message box.
+On a Mac, `.venv/bin/python launch.py` does the same (the screener starts in a Terminal window; the app window
+needs Chrome or Edge).
+
+**In the browser:** the alert controls and the Settings and Backtests pages are under the **⚙** button
+at the top right. Click it to open the menu; click outside it, or press <kbd>Esc</kbd>, to close it.
+
+1. Click **⚙ → Enable sound & notifications** once, and allow notifications if the browser asks. Browsers
    block sound until you click the page: after a reload, the first click anywhere switches it back on (the
    alert bar says *Click anywhere for sound* until then).
-2. Click **Test alert**: it appears in the **alert bar** at the bottom and as a pop-up, with a beep if
+2. Click **⚙ → Test alert**: it appears in the **alert bar** at the bottom and as a pop-up, with a soft bell if
    sound is on, plus a desktop notification if the tab is in the background.
-3. Open **Alert settings** to choose which alert types also pop up over the page (by default only
+3. Open **⚙ → Alert settings** to choose which alert types also pop up over the page (by default only
    CRITICAL feed / system problems), play a sound or notify, and the minimum severity for each.
    *Breakouts: only confirmed ones* is recommended in all-NSE mode.
 4. Leave the tab open. The server pushes changes over a WebSocket about once a second (the
@@ -194,9 +217,9 @@ bullish and bearish tables in the terminal, and exits.
 | Before 08:45 | Only after a weekend or a day off with the app stopped: the token may have expired, so generate a new one and put it in `.env` (the header's **token** badge, or `manage.py check`, shows how long it has left) |
 | 08:00 | Nothing to do: the running app updates the stock list (new listings, delistings, series changes) and switches to it. If the app wasn't running, it does it when you start it |
 | 08:00–09:00 | Nothing to do if the app is running: it fetches whatever daily history the night run missed, so at 09:00 the day's daily history loads from the database in seconds. *All-NSE, app off overnight:* start it by 08:30 (it needs ~15–20 min of Dhan requests), or run `history.py backfill --universe nse --daily-only` |
-| 08:45–09:10 | Start `app.py`, enable alerts, click **Test alert** |
+| 08:45–09:10 | Start `app.py` (or double-click the **Intraday Screener** icon), enable alerts and click **Test alert** (both in the ⚙ menu) |
 | 09:15–15:30 | Watch the strategy tabs, the candidate changes and the alerts; click a symbol to see why it is (or isn't) a candidate. In all-NSE mode the banner shows history loading until it finishes. |
-| After 15:30 | Review with `history.py alerts --days 1`. Left running, it slows its polling after the close and stops asking for index candles. |
+| After 15:30 | Review with `history.py alerts --days 1`. Left running, it slows its polling after the close and stops asking for index candles. From 16:05 the charts, the full scan and the index candles use the day's final candles from `data/market.sqlite`, so a restart in the evening, at night or on a weekend sends Dhan almost nothing (once per stock if the day's final candles aren't stored yet; none after the nightly backfill) |
 | From 21:00 | Nothing to do if the app is still running: the [nightly backfill](#dhan-request-limits-and-the-nightly-backfill) downloads the day's candles into `data/market.sqlite` (about an hour) and stops by 08:00. Stop the app with Ctrl+C any time; a missed night runs when the app is next up inside 21:00–08:00 |
 
 ### 9. Configuration reference
@@ -227,6 +250,7 @@ bullish and bearish tables in the terminal, and exits.
 |---|---|---|
 | `UNIVERSE` | `"watchlist"` | `"nse"` to scan every NSE stock by default |
 | `PORT` | 8050 | run on another port (or use `--port`) |
+| `OPEN_AS_APP_WINDOW` | True | False to open the dashboard in an ordinary browser tab instead of its own window (also on the Settings page) |
 | `MIN_AVG_TURNOVER_CR`, `MIN_ATR_PCT` | 0 (off), 1.5 | a liquidity filter (e.g. 100 = ₹100 crore a day; 0 = none) and the volatility filter |
 | `TABLE_CHG_PCT_MIN`, `TABLE_CHG_PCT_MAX` | none | list only stocks whose change % today is in this band, e.g. 0.3 to 1 (the dashboard's **Chg %** filter; tables only) |
 | `MIN_PRICE`, `MAX_PRICE` | 0, 0 (off) | screen only stocks in a price range, e.g. `MAX_PRICE = 1000` (previous close; also on the Settings page) |
@@ -304,7 +328,7 @@ Every formula and threshold is explained in [technical_indicators_calculations.m
 | Symbols listed under *Data errors* | fix the spelling or add an override (step 9) |
 | `NotOpenSSLWarning … LibreSSL` at startup | harmless warning from macOS's built-in Python; ignore it |
 | Browser didn't open | open <http://127.0.0.1:8050> yourself |
-| No sound or notifications | click **Enable sound & notifications** (needed again after each page load), check *Alert settings*, and allow browser notifications in your system settings |
+| No sound or notifications | click **⚙ → Enable sound & notifications** (needed again after each page load), check *Alert settings*, and allow browser notifications in your system settings |
 | All-NSE banner *Loading daily history* for a long time | normal on a first run (~14 min), or when the app was off overnight and started after about 08:40; leave it running overnight, or start it by 08:30, and the 09:00 load takes seconds |
 | *Live feed disconnected — reconnecting* | it retries on its own (up to every 30 s). Check your internet if it lasts. |
 | Empty or stale tables on a weekday | probably an exchange holiday (not detected); it shows the last session |
@@ -553,11 +577,11 @@ The app must be running at night for this. On a Windows PC, set it not to sleep 
 
 | Part | What it does |
 |---|---|
-| **Header** | market phase and IST clock, NIFTY 50 level and change, breadth, *live push* / *polling* badge, Dhan feed state and last tick (live-feed mode), DATA STALE / FEED DISCONNECTED, 🔔 unread alerts |
+| **Header** | market phase and IST clock, NIFTY 50 level and change, breadth, *live push* / *polling* badge, Dhan feed state and last tick (live-feed mode), DATA STALE / FEED DISCONNECTED, 🔔 unread alerts, and the **⚙** menu (top right): *Enable sound & notifications*, *Sound on / off*, *Alert settings*, *Test alert*, *Settings*, *Backtests*. It closes when you click outside it or press <kbd>Esc</kbd> |
 | **Sector strength** | each sector's index value (where it has one), day %, RS vs NIFTY 50 for 5/15/30/60 min and the day, state and rank. Sortable |
 | **Filter bar** | sector, strategy, minimum setup score, minimum Day RVOL, **Chg % from … to …** (change today vs the previous close), direction (vote bias). Applies to the candidate and vote tables. The Chg % band is checked on the server across every stock before the tables are cut to their row limit, and saved as a setting (`TABLE_CHG_PCT_MIN` / `MAX`); the others are remembered in this browser and filter the rows already on the page |
 | **Tabs** | All candidates · Strong Momentum · Early Breakout · Sector Leaders · Bullish / Bearish (votes) · Breakout watch · World news |
-| **Announcements** | floating window, bottom right: NSE corporate filings labelled bullish / bearish, one card per stock; **N** opens / closes it ([details](#announcements-window-nse-corporate-filings)) |
+| **Announcements** | floating window, bottom right: NSE corporate filings labelled bullish / bearish, one card per stock, with a search box; **N** opens / closes it ([details](#announcements-window-nse-corporate-filings)) |
 | **Tables** | click a header to sort (again to reverse, a third time for the default order); rows are updated in place, NEW / weakening / removed candidates are marked, rows with a fresh alert are highlighted |
 | **Stock chart** (click a stock) | The chart only: 1m / 5m / 15m candles with VWAP and EMA 9 / 20 / 50 / 200, volume with a *usual volume* line (RVOL baseline), an RVOL panel (volume ÷ usual), MACD, RSI and ADX / +DI / −DI panels, and a crosshair readout of every value. The times are shown right under the candles as well as at the bottom, with a tag at the hovered candle, and the values line stays at the top of the panel while you scroll. It reloads after each of its candles closes; the header shows the price and change. Candles come from `data/market.sqlite`: Dhan is asked only for the ones not stored yet, and from 16:05 (35 min after the close) until the next open not at all once the day's final candles are stored Link to it with `#stock=SYMBOL` |
 | **Alert bar** (bottom of the page) | the newest alert in one line, flashing in its severity colour, with the unread counts; click it, the 🔔 badge or press <kbd>A</kbd> to open the alert centre, <kbd>Esc</kbd> or <kbd>A</kbd> to close it, drag its top edge to resize (see [Alert centre](#alert-centre)) |
@@ -719,8 +743,10 @@ repeats an alert.
   SYSTEM tag.
 - **Pop-ups, sound, notifications:** chosen per alert type and minimum severity in *Alert settings*
   (stored in this browser). Pop-ups over the page are for CRITICAL only by default (or *nothing*). Sound
-  is off until you switch it on; it plays whether the bar is open or closed, at most one beep every 2.5 s
-  in a burst (CRITICAL always). Notifications need your permission and are sent while the tab is in the
+  is off until you switch it on; it plays whether the bar is open or closed, at most one sound every 2.5 s
+  in a burst (CRITICAL always). The sound is a soft bell by default: one high chime for a bullish alert, a
+  lower, longer one for a bearish alert, and a double chime for CRITICAL. *Alert settings → Sound* switches
+  to the old beeps; **▶ Play** plays the three. Notifications need your permission and are sent while the tab is in the
   background.
 - **From the terminal:** `.venv/bin/python history.py alerts --days 1 --severity HIGH CRITICAL --unacked`
 
@@ -1028,6 +1054,10 @@ links as its "Corporate announcements" RSS) with a plain download: no Dhan reque
   dashboard's sound switch on, and the window's 🔔), flashes the window and opens it (untick *open on new
   alerts* to stop that). Weaker filings, *watch* ones and stocks outside the band are under the Bullish /
   Bearish / Other tabs.
+- **Search:** the box at the top of the window finds a stock or a word in the session's filings: symbol,
+  company, sector, subject, filing text or rule name. Several words must all match (`tata order`). The tab
+  counts show the matches under each tab, and the search also finds stocks outside your price band. It
+  stays while you change tabs or the session date; <kbd>Esc</kbd> in the box clears it.
 - **Using the window:** drag it by the title bar (double-click resets the place), **N** opens or closes it,
   closing it or *Mark all read* marks the alerts read, and a click on an unread card marks that one. Symbols the
   screener follows open the stock detail panel; *filing ↗* opens the PDF on NSE.
@@ -1105,10 +1135,11 @@ scripts/backup.sh                     # database + settings + data files -> back
 
 ```
 app.py                  FastAPI server (pages, JSON API, /ws push), CLI, starts the engine thread
+launch.py               the desktop icon: starts the screener if it isn't running, then opens its app window
 manage.py               `check` (diagnostics) and `backup`
 pyproject.toml          package metadata, dependencies, console scripts, pytest settings
 scripts/                setup.sh, start.sh, demo.sh, backup.sh (macOS / Linux); setup.bat, start.bat, demo.bat,
-                        backup.bat, check.bat, run.bat (Windows)
+                        backup.bat, check.bat, run.bat, install_shortcuts.bat / .ps1 (desktop icon) (Windows)
 nse_holidays.csv        NSE trading holidays and special sessions (update each December)
 history.py              backfill / status / export / alerts for the SQLite history
 backtest.py             replay saved history through the strategies (simulation only) and save a report
@@ -1141,10 +1172,12 @@ screener/push.py        WebSocket deltas: keyed state, per-browser change tracki
 screener/settings.py    editable-settings schema, validation, live apply, data/settings.json
 screener/market_calendar.py  trading days, holidays, special sessions, market phase
 screener/clock.py       the IST clock (independent of the computer's timezone)
+screener/app_window.py  opens the dashboard in an Edge / Chrome app window (no address bar), else a browser tab
 screener/logs.py        console + JSON-lines logging, correlation ids, secret redaction
 screener/token_manager.py  access-token auto-renewal: schedule, RenewToken call, .env rewrite, hot swap
 screener/backtest.py    causal features, candle-close replay, trade simulation, costs, metrics, reports
 static/index.html       dashboard page; static/css/app.css; static/js/app.js (state, tables, alerts, detail)
+static/manifest.webmanifest, static/icons/  the app's name, colours and icon (window, taskbar, shortcuts)
 static/js/chart.js      SVG candle / volume / RVOL / MACD / RSI / ADX chart for the stock panel
 static/settings.html    settings page (static/js/settings.js)
 static/backtests.html   saved backtest runs (static/js/backtests.js)

@@ -367,7 +367,7 @@
   // Per-viewer preferences (this browser only). Everything is always kept in the alert centre.
   // v2 (alert bar): pop-ups over the page only for CRITICAL by default; every alert shows in the bar at the bottom.
   const DEFAULT_PREFS = {
-    v: 2, toastMin: "CRITICAL", notifyMin: "HIGH", soundMin: "LOW", sound: false, confirmedOnly: false,
+    v: 2, toastMin: "CRITICAL", notifyMin: "HIGH", soundMin: "LOW", sound: false, confirmedOnly: false, soundStyle: "bell",
     toast: { strategy_qualified: true, score_cross: true, breakout: true, rvol: true, feed: true, auth: true, data_error: true, token: true, stocklist: true, refresh: true, sleep: true, watch_coiling: true, watch_pressing: true },
     soundKinds: { strategy_qualified: true, breakout: true, feed: true, auth: true, token: true, refresh: true, sleep: true },
   };
@@ -584,15 +584,30 @@
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     o.connect(g).connect(audioCtx.destination); o.start(t0); o.stop(t0 + dur + 0.05);
   }
+  // The soft bell (default): one struck bell, a few partials each fading at its own pace. Bright for bullish,
+  // deeper for bearish, two strikes for CRITICAL. Alert settings can switch back to the plain beep.
+  function bell(freq, at, dur, vol = 0.22) {
+    for (const [ratio, level, decay] of [[1, 1, 1], [2, 0.45, 0.6], [2.76, 0.3, 0.45], [5.4, 0.12, 0.25]]) {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain(), t0 = audioCtx.currentTime + at, end = t0 + dur * decay;
+      o.type = "sine"; o.frequency.value = freq * ratio;
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol * level, t0 + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, end);
+      o.connect(g).connect(audioCtx.destination); o.start(t0); o.stop(end + 0.05);
+    }
+  }
   let lastBeep = 0;
   function beep(a, force = false) {
     if (!audioCtx) return;
-    const now = Date.now();                       // a burst of alerts gives one beep, not a buzz (CRITICAL always sounds)
+    const now = Date.now();                       // a burst of alerts gives one sound, not a buzz (CRITICAL always sounds)
     if (!force && a.severity !== "CRITICAL" && now - lastBeep < 2500) return;
     lastBeep = now;
+    const crit = a.severity === "CRITICAL", down = a.direction === "down";
     try {
-      if (a.severity === "CRITICAL") { tone(330, 0, 0.25); tone(330, 0.32, 0.25); }
-      else tone(a.direction === "down" ? 440 : 880, 0, 0.35);
+      if (PREFS.soundStyle === "beep") {
+        if (crit) { tone(330, 0, 0.25); tone(330, 0.32, 0.25); } else tone(down ? 440 : 880, 0, 0.35);
+      } else if (crit) { bell(587.33, 0, 1.0, 0.26); bell(587.33, 0.38, 1.4, 0.26); }
+      else if (down) bell(522.66, 0, 2.0, 0.26);
+      else bell(1046.5, 0, 1.8);
     } catch {}
   }
   // the floating Announcements window (announce.js) beeps through the same sound switch
@@ -697,7 +712,9 @@
     $("asBody").innerHTML = `
       <p>Every alert appears in the <b>alert bar</b> at the bottom of the page (it flashes; click it or press <kbd>A</kbd> to open the alert centre).
         Pop-ups over the page, in addition, for ${sevSelect("asToastMin", PREFS.toastMin, true)} or higher.
-        Sound for ${sevSelect("asSoundMin", PREFS.soundMin)} or higher, for the types ticked below; it plays whether the bar is open or closed, at most one beep every 2.5 s (CRITICAL always).</p>
+        Sound for ${sevSelect("asSoundMin", PREFS.soundMin)} or higher, for the types ticked below; it plays whether the bar is open or closed, at most one every 2.5 s (CRITICAL always).</p>
+      <p>Sound: <select id="asSoundStyle"><option value="bell" ${PREFS.soundStyle !== "beep" ? "selected" : ""}>soft bell</option><option value="beep" ${PREFS.soundStyle === "beep" ? "selected" : ""}>beep</option></select>
+        <button type="button" id="asSoundTry">▶ Play</button> <span class="muted">a bullish alert, a bearish one, then a CRITICAL problem</span></p>
       <p>Desktop notifications, while this tab is in the
         background, for ${sevSelect("asNotifyMin", PREFS.notifyMin)} or higher <span class="muted">(browser permission: ${esc(perm)}${perm === "default" ? ", use “Enable sound &amp; notifications”" : ""})</span>.</p>
       <p><label><input type="checkbox" id="asConfirmed" ${PREFS.confirmedOnly ? "checked" : ""}> Breakouts: only confirmed ones pop up, notify or sound</label></p>
@@ -706,7 +723,7 @@
         <td><input type="checkbox" data-pref="toast" data-kind="${esc(k)}" ${PREFS.toast[k] ? "checked" : ""}></td>
         <td><input type="checkbox" data-pref="soundKinds" data-kind="${esc(k)}" ${PREFS.soundKinds[k] ? "checked" : ""}></td>
         <td class="muted">${esc(RULES[k] || "")}</td></tr>`).join("")}</tbody></table>
-      <p class="muted">These choices are stored in this browser and only change what pops up, notifies or plays a sound: the alert centre and the database always keep every alert. Severities, scopes and cooldowns are set on the server in <code>config.ALERT_RULES</code>. Sound needs one click on “Sound” after each page load, because browsers block autoplay.</p>`;
+      <p class="muted">These choices are stored in this browser and only change what pops up, notifies or plays a sound: the alert centre and the database always keep every alert. Severities, scopes and cooldowns are set on the server in <code>config.ALERT_RULES</code>. Browsers block sound until you click the page: after a reload, the first click anywhere switches it back on.</p>`;
     $("alertSettings").hidden = false;
     $("asClose").focus();
   }
@@ -717,8 +734,15 @@
     else if (el.id === "asSoundMin") PREFS.soundMin = el.value;
     else if (el.id === "asNotifyMin") PREFS.notifyMin = el.value;
     else if (el.id === "asConfirmed") PREFS.confirmedOnly = el.checked;
+    else if (el.id === "asSoundStyle") PREFS.soundStyle = el.value;
     else if (el.dataset.pref) PREFS[el.dataset.pref][el.dataset.kind] = el.checked;
     savePrefs();
+  });
+  $("asBody").addEventListener("click", async (e) => {
+    if (e.target.id !== "asSoundTry") return;
+    await unlockAudio();
+    [["up", "HIGH", 0], ["down", "HIGH", 2100], ["up", "CRITICAL", 4300]].forEach(([direction, severity, ms]) =>
+      setTimeout(() => beep({ severity, direction }, true), ms));
   });
   const closeSettings = () => { $("alertSettings").hidden = true; };
   $("asClose").addEventListener("click", closeSettings);
@@ -737,6 +761,35 @@
     }
   }
   $("testAlert").addEventListener("click", () => testAlert());
+
+  // ---------- ⚙ menu (top right): sound, alert settings, test alert, Settings and Backtests pages ----------
+  const menu = $("mainMenu"), menuBtn = $("menuBtn");
+  function placeMenu() {
+    const r = menuBtn.getBoundingClientRect();
+    menu.style.top = `${Math.round(r.bottom + 6)}px`;
+    menu.style.right = `${Math.max(8, Math.round(window.innerWidth - r.right))}px`;
+  }
+  function setMenu(open, focus = false) {
+    menu.hidden = !open;
+    menuBtn.setAttribute("aria-expanded", String(open));
+    if (open) { placeMenu(); if (focus) menu.querySelector("button, a").focus(); }
+  }
+  menuBtn.addEventListener("click", (e) => setMenu(menu.hidden, e.detail === 0));   // detail 0: opened with the keyboard
+  // Choosing an item that opens something closes the menu; the sound switch and "Enable" stay open to show the change.
+  menu.addEventListener("click", (e) => { if (e.target.closest("#alertSettingsBtn, #testAlert, a")) setMenu(false); });
+  document.addEventListener("pointerdown", (e) => {
+    if (!menu.hidden && !menu.contains(e.target) && !menuBtn.contains(e.target)) setMenu(false);
+  }, true);
+  document.addEventListener("keydown", (e) => {                                    // before the other Esc handlers
+    if (menu.hidden) return;
+    if (e.key === "Escape") { e.stopImmediatePropagation(); setMenu(false); menuBtn.focus(); return; }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const items = [...menu.querySelectorAll("button, a")], i = items.indexOf(document.activeElement), n = items.length;
+      items[i < 0 ? (e.key === "ArrowDown" ? 0 : n - 1) : (i + (e.key === "ArrowDown" ? 1 : n - 1)) % n].focus();
+      e.preventDefault();
+    }
+  }, true);
+  window.addEventListener("resize", () => { if (!menu.hidden) placeMenu(); });
 
   function priceBandText(c) {
     const rs = (v) => "₹" + Number(v).toLocaleString("en-IN");
