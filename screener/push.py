@@ -23,14 +23,14 @@ import time as _time
 
 log = logging.getLogger("screener.push")
 
-TABLES = ("bullish", "bearish", "neutral", "candidates")
+TABLES = ("bullish", "bearish", "neutral", "candidates", "mywatch_rows")
 
 
 def normalise(snap: dict) -> dict:
     rows: dict[str, dict] = {}
     lists: dict[str, list[str]] = {}
     cand: dict[str, dict] = {}
-    for name in ("bullish", "bearish", "neutral"):
+    for name in ("bullish", "bearish", "neutral", "mywatch_rows"):
         lists[name] = []
         for r in snap.get(name) or []:
             rows[r["symbol"]] = r

@@ -156,6 +156,26 @@ def test_what_counts_as_new(cfg, tmp_path):
     assert w.brief()["unread"] == 0 and w.brief()["latest"] == "2026-12-03 17:10:00"   # read, still the newest
 
 
+def test_one_stocks_news_marked_read(cfg, tmp_path):
+    """Closing a stock's news window marks only its news read."""
+    news = FakeNews()
+    w, clock = watchlist(cfg, tmp_path, news=news, now=NOW)
+    w.add("VOLTAS"); w.add("CYIENT")
+    clock["t"] = NOW + timedelta(minutes=30)
+    news.add(link="https://news.example/v", title="Voltas board approves a buyback", published="2026-12-03 17:00:00",
+             fetched_at="2026-12-03 17:10:00")
+    news.add(link="https://news.example/c", title="Cyient wins a rail deal", published="2026-12-03 17:01:00",
+             fetched_at="2026-12-03 17:10:00")
+    v = w.view()
+    assert {s["symbol"]: (s["items"], s["unread"]) for s in v["stocks"]} == {"VOLTAS": (1, 1), "CYIENT": (1, 1)}
+    assert w.mark_read("VOLTAS")["unread"] == 1
+    assert {s["symbol"]: s["unread"] for s in w.view()["stocks"]} == {"VOLTAS": 0, "CYIENT": 1}
+    again, _ = watchlist(cfg, tmp_path, news=news, now=NOW + timedelta(minutes=30))   # kept across a restart
+    assert {s["symbol"]: s["unread"] for s in again.view()["stocks"]} == {"VOLTAS": 0, "CYIENT": 1}
+    with pytest.raises(ValueError):
+        w.mark_read("INFY")
+
+
 def test_api_snapshot_and_page(cfg, tmp_path):
     from fastapi.testclient import TestClient
     from app import create_app
@@ -187,12 +207,26 @@ def test_api_snapshot_and_page(cfg, tmp_path):
     cl.post("/api/announcements/refresh", json={})
     view = cl.get("/api/mywatchlist").json()
     assert view["available"] and [i["symbol"] for i in view["items"]] == ["VOLTAS"] and view["stocks"][0]["items"] == 1
-    state = cl.get("/api/state").json()["mywatch"]
+    full = cl.get("/api/state").json()
+    state = full["mywatch"]
     assert state["symbols"] == ["VOLTAS"] and state["unread"] == 1
+    # the window's rows: the screener's own row for each watched stock it scans (CYIENT isn't on the list)
+    assert [r["symbol"] for r in full["mywatch_rows"]] == ["VOLTAS"]
+    assert {"ltp", "chg_pct", "rsi", "macd_hist", "setup_score", "vwap_dist_pct"} <= set(full["mywatch_rows"][0])
+    from screener import push
+    keyed = push.normalise(full)
+    assert keyed["lists"]["mywatch_rows"] == ["VOLTAS"] and "VOLTAS" in keyed["rows"] and "mywatch_rows" not in keyed["meta"]
+    assert cl.post("/api/mywatchlist/read", json={"symbol": 7}).status_code == 400
+    assert cl.post("/api/mywatchlist/read", json={"symbol": "CYIENT"}).status_code == 400     # not on the list
     assert cl.post("/api/mywatchlist/read", json={}).json()["unread"] == 0
     assert cl.post("/api/mywatchlist/remove", json={"symbol": "VOLTAS"}).json()["stocks"] == []
     page = cl.get("/").text
     assert 'src="/static/js/mywatchlist.js"' in page and 'id="detailStar"' in page
+    assert page.index('src="/static/js/floatwin.js"') < page.index('src="/static/js/announce.js"')
     js = cl.get("/static/js/mywatchlist.js").text
     assert "window.MyWatchlist" in js and "/api/mywatchlist" in js
-    assert "window.MyWatchlist.updated(s.mywatch" in cl.get("/static/js/app.js").text
+    app_js = cl.get("/static/js/app.js").text
+    assert "window.MyWatchlist.updated(s.mywatch" in app_js and "window.ScreenerTable" in app_js and "mywatch_rows" in app_js
+    fw = cl.get("/static/js/floatwin.js").text
+    assert "window.FloatWin" in fw and "fw-front" in fw                       # top-half anchoring, bring to front
+    assert ".fw-front" in cl.get("/static/css/app.css").text
