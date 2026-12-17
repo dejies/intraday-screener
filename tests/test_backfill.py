@@ -519,3 +519,23 @@ def test_a_chart_during_the_session_still_gets_the_newest_candles(cfg):
     clock["t"] += timedelta(minutes=5)
     eng.chart_data(sym, 5)
     assert len(calls) == 2
+
+
+def test_a_restart_after_the_close_uses_the_stored_final_candles(cfg):
+    """A restart in the evening used to cost a full-scan pass (~600 requests) and the index candles, all for
+    candles already in the database. After the close they now come from there."""
+    from tests.test_parallel import live_engine
+    eng, clock = live_engine(cfg, n_extra=10, at=dtime(20, 0))
+    for _ in range(40):                                   # first pass: daily history, the full scan, indices
+        if not eng.history_step(8):
+            break
+    assert eng.intraday and eng._index_bars_at is not None
+    calls, real = [], eng.client.inner.intraday_candles
+    eng.client.inner.intraday_candles = lambda *a, **k: calls.append(a) or real(*a, **k)
+    with eng.lock:
+        eng.deep_at, eng._index_bars_at = {}, None       # as after a restart: everything due again
+    clock["t"] += timedelta(hours=1)
+    for _ in range(40):
+        if not eng.history_step(8):
+            break
+    assert eng.deep_at and eng._index_bars_at == clock["t"] and calls == []

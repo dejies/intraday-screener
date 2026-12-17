@@ -36,7 +36,7 @@ log = logging.getLogger(__name__)
 PRE_OPEN, MARKET_OPEN, MARKET_CLOSE = time(9, 0), time(9, 15), time(15, 30)
 CHART_MAX_WAIT_SECONDS = 10     # a chart waits at most this long for room in Dhan's request limit, then retries
 CHART_RETRY_SECONDS = 15        # a chart drawn from stored candles (no room at Dhan) tries again this soon
-CHART_FINAL_AFTER = timedelta(minutes=35)   # past the close and the post-close session (15:40-16:00): final
+CANDLES_FINAL_AFTER = timedelta(minutes=35)   # past the close and the post-close session (15:40-16:00): final
 RATE_LIMIT_MSG = ("Dhan request limit: requests refused or held back for Dhan's rate limit; "
                   "they are queued again and retried automatically")
 
@@ -96,18 +96,18 @@ def _next_candle_close(now: datetime, interval: int) -> datetime | None:
 
 
 def candles_final_to(now: datetime) -> datetime:
-    """How far a chart needs candles at `now`: `now` while a session is on and until CHART_FINAL_AFTER past
-    its close; after that (the evening, the night, a weekend, the next morning before the open) the end of
-    the last session plus that margin. Nothing trades later, so once candles up to there are stored, a chart
-    is drawn from the database without asking Dhan."""
+    """How far intraday candles are needed at `now`: `now` while a session is on and until CANDLES_FINAL_AFTER
+    past its close; after that (the evening, the night, a weekend, the next morning before the open) the end
+    of the last session plus that margin. Nothing trades later, so once candles up to there are stored, the
+    chart, the full scan and the index candles use the database without asking Dhan (e.g. after a restart)."""
     cal = get_calendar()
     times = cal.session_times(now.date())
     if times is not None and now >= datetime.combine(now.date(), times[0]):
-        end = datetime.combine(now.date(), times[1]) + CHART_FINAL_AFTER
+        end = datetime.combine(now.date(), times[1]) + CANDLES_FINAL_AFTER
     else:                                              # before today's session, or no session today
         day = cal.previous_trading_day(now.date())
         last = cal.session_times(day)
-        end = datetime.combine(day, last[1] if last else MARKET_CLOSE) + CHART_FINAL_AFTER
+        end = datetime.combine(day, last[1] if last else MARKET_CLOSE) + CANDLES_FINAL_AFTER
     return min(now, end)
 
 
@@ -1092,7 +1092,7 @@ class ScreenerEngine:
             if refused:                          # one refused already: the rest wait for the next try (15 s)
                 return sid, None
             try:
-                df = self.client.intraday_candles(sid, start, now, 1, "IDX_I", "INDEX")
+                df = self.client.intraday_candles(sid, start, candles_final_to(now), 1, "IDX_I", "INDEX")
                 if df is not None and not df.empty:
                     return sid, (df.index.to_numpy(), df["close"].to_numpy(dtype=float))
             except Exception as exc:
@@ -1353,9 +1353,10 @@ class ScreenerEngine:
         closes1: dict[str, tuple] = {}
         closes5: dict[str, tuple] = {}
         bars1: dict[str, pd.DataFrame] = {}
+        upto = candles_final_to(now)                   # after the close: what is stored, once it is final
         for sym, sid in self.ids.items():
             try:
-                df = self.client.intraday_candles(sid, start, now, cfg.CANDLE_INTERVAL_MIN)
+                df = self.client.intraday_candles(sid, start, upto, cfg.CANDLE_INTERVAL_MIN)
                 m = compute_intraday(df, now, cfg, session_day=expected)
                 if m:
                     fresh[sym] = m
@@ -1365,7 +1366,7 @@ class ScreenerEngine:
                 continue
             if cfg.RVOL_SPIKE_ENABLED:
                 try:
-                    bars = self.client.intraday_candles(sid, spike_start, now, cfg.RVOL_SPIKE_INTERVAL_MIN)
+                    bars = self.client.intraday_candles(sid, spike_start, upto, cfg.RVOL_SPIKE_INTERVAL_MIN)
                     if cfg.RVOL_SPIKE_INTERVAL_MIN == 1 and bars is not None and not bars.empty:
                         closes1[sym] = (bars.index[-70:].to_numpy(), bars["close"].to_numpy(dtype=float)[-70:])
                         bars1[sym] = bars[bars.index >= pd.Timestamp(now.date())]    # today's, for Breakout watch
