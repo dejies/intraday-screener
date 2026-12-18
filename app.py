@@ -207,7 +207,7 @@ def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] =
         finally:
             logs.request_id.reset(token)
         resp.headers["X-Request-ID"] = rid
-        if request.url.path.startswith("/api/") or request.url.path in ("/", "/settings", "/health", "/backtests"):
+        if request.url.path.startswith("/api/") or request.url.path in ("/", "/settings", "/health", "/backtests", "/how-to-read"):
             resp.headers["Cache-Control"] = "no-store"
         elif request.url.path.startswith("/static/") or request.url.path in ("/manifest.webmanifest", "/favicon.ico"):
             # Ask the server each time (a 304 when unchanged), so a browser never keeps an old script after an
@@ -238,6 +238,11 @@ def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] =
     @app.get("/backtests")
     def backtests_page():
         return FileResponse(static_dir / "backtests.html")
+
+    @app.get("/how-to-read")
+    def how_to_read_page():
+        """What every column of the candidates table and its colours mean (a static guide, ⚙ → How to read)."""
+        return FileResponse(static_dir / "how-to-read.html")
 
     # Installable as an app (Edge / Chrome): its own window and icon, see launch.py
     @app.get("/manifest.webmanifest")

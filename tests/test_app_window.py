@@ -136,10 +136,32 @@ def test_manifest_and_icons_are_served(stack):
         assert cl.get(icon["src"]).status_code == 200, icon["src"]
     ico = cl.get("/favicon.ico")
     assert ico.status_code == 200 and ico.content[:4] == b"\x00\x00\x01\x00"
-    for page in ("index.html", "settings.html", "backtests.html"):
+    for page in ("index.html", "settings.html", "backtests.html", "how-to-read.html"):
         html = (ROOT / "static" / page).read_text(encoding="utf-8")
         assert '<link rel="manifest" href="/manifest.webmanifest">' in html and "/static/icons/icon.svg" in html, page
     json.loads((ROOT / "static" / "manifest.webmanifest").read_text(encoding="utf-8"))
+
+
+
+def test_the_how_to_read_guide_is_in_the_gear_menu(stack):
+    """⚙ → How to read opens the guide to the candidates table in a new tab, so the dashboard keeps running.
+    It is a static page: no scripts (the CSP would block inline ones) and only links back into the app."""
+    from fastapi.testclient import TestClient
+    cl = TestClient(stack[3])
+    r = cl.get("/how-to-read")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
+    assert r.headers["cache-control"] == "no-store" and "script-src 'self'" in r.headers["content-security-policy"]
+    page = r.text
+    assert "<title>How to Read the Screener</title>" in page and "<script" not in page
+    assert 'href="/"' in page and 'href="/backtests"' in page and "127.0.0.1" not in page
+    for col in ("Setup score", "Strategies", "RVOL day · 5m", "vs Sector", "Sector RS", "MACD", "RSI", "DMI · ADX",
+                "VWAP %", "EMA 5m", "Break"):
+        assert f"<th>{col}</th>" in page, col
+    menu = cl.get("/").text
+    item = next(line for line in menu.splitlines() if 'href="/how-to-read"' in line)
+    assert 'role="menuitem"' in item and 'target="_blank"' in item and 'rel="noopener"' in item and ">How to read<" in item
+    start, end = menu.index('id="mainMenu"'), menu.index('<div id="banner"')      # the menu, and what follows it
+    assert start < menu.index('href="/backtests"') < menu.index('href="/how-to-read"') < end
 
 
 def test_an_open_page_learns_that_the_page_files_changed(tmp_path, stack):
