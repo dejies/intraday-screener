@@ -166,7 +166,7 @@ def page_version(static_dir: Path, max_age: float = 5.0) -> str:
 
 def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] = None,
                settings_defaults: Optional[dict] = None, tokens=None, news=None, announce=None, stocklist=None,
-               backfill=None, budget=None, mywatch=None):
+               backfill=None, budget=None, mywatch=None, scanner=None):
     """FastAPI app: static dashboard, JSON API, and /ws for incremental pushes.
 
     Local-only safety: requests must name a local Host (stops DNS-rebinding pages), POST bodies must
@@ -519,9 +519,19 @@ def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] =
         body = await json_body(request)
         if body is None:
             return JSONResponse({"error": "send JSON (Content-Type: application/json)"}, status_code=415)
-        res = settings_mod.apply(cfg, body.get("changes") or {}, defaults, body.get("reset") or [])
-        if res["errors"]:
+        res = apply_and_save(body.get("changes") or {}, body.get("reset") or [])
+        if res["errors"] and not res["applied"] and not res["restart"]:
             return JSONResponse(res, status_code=422)
+        if scanner is not None and any(k.startswith("SIGNAL_SCANNER_") for k in res["applied"] + res["restart"]):
+            await run_in_threadpool(scanner.config_changed)   # the scanner follows (restarting itself if needed)
+        return res
+
+    def apply_and_save(changes: dict, reset: Optional[list] = None) -> dict:
+        """Validate and apply settings (all or none), then save them to data/settings.json: the Settings page,
+        and the signal scanner's window and ON / OFF switch."""
+        res = settings_mod.apply(cfg, changes, defaults, reset or [])
+        if res["errors"]:
+            return res
         if res["applied"] or res["restart"]:
             engine.refresh_config()
             if budget is not None:                          # the request budget's shares apply at once
@@ -535,6 +545,12 @@ def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] =
                     res["errors"] = {"file": f"applied, but not saved: {exc}"}
         log.info("Settings changed: applied %s, needs restart %s", res["applied"], res["restart"])
         return res
+
+    if scanner is not None:                            # Intraday signal scanner (screener/signal_scanner/): a plugin
+        from screener.signal_scanner.api import router as scanner_router
+        app.include_router(scanner_router(scanner, apply_settings=apply_and_save))
+        if hasattr(scanner, "persist_with"):           # its ON / OFF switch is saved like any other setting
+            scanner.persist_with(lambda on: apply_and_save({"SIGNAL_SCANNER_ENABLED": bool(on)}))
 
     @app.websocket("/ws")
     async def ws(websocket: WebSocket):
@@ -752,6 +768,20 @@ def main() -> None:
         backfill = BackfillScheduler(cfg, store=store, client_factory=backfill_client, budget=budget,
                                      ids_fn=lambda: dict(engine.ids), engine=engine,
                                      ready_fn=lambda: bool(engine.ids))
+    from screener.signal_scanner import IntradayScannerPlugin   # Intraday signal scanner: OFF unless left ON
+
+    def scanner_history_client():
+        """Only with SIGNAL_SCANNER_FETCH_HISTORY: missing history, on the background request share (as the backfill)."""
+        if args.demo or budget is None:
+            return client                               # the simulated market (no Dhan) or no budget to share
+        from screener.cache import CachedClient
+        from screener.dhan_client import DhanClient
+        return CachedClient(DhanClient(cfg.DHAN_CLIENT_ID, cfg.DHAN_ACCESS_TOKEN,
+                                       data_per_second=cfg.DATA_API_MAX_PER_SECOND, cache_dir=cfg.DATA_DIR,
+                                       deadline=getattr(cfg, "API_REQUEST_DEADLINE_SECONDS", 30),
+                                       budget=budget, background=True), store)
+
+    scanner = IntradayScannerPlugin(engine, cfg, history_client_fn=scanner_history_client)
     threading.Thread(target=engine.run_forever, args=(stop,), daemon=True, name="screener").start()
     if tokens is not None:
         tokens.start(stop)
@@ -772,7 +802,8 @@ def main() -> None:
     try:
         import uvicorn
         app = create_app(engine, cfg, settings_path, defaults, tokens=tokens, news=news, announce=announce,
-                         stocklist=stocklist, backfill=backfill, budget=budget, mywatch=mywatch)
+                         stocklist=stocklist, backfill=backfill, budget=budget, mywatch=mywatch, scanner=scanner)
+        threading.Timer(3.0, scanner.start_if_enabled).start()   # left ON last time: it starts on its own
         uvicorn.run(app, host=cfg.HOST, port=args.port, log_level="warning", ws_max_size=1 << 20,
                     log_config=None)                 # use our logging: JSON file, redaction
     finally:
@@ -782,6 +813,10 @@ def main() -> None:
             except BaseException:               # a second Ctrl+C or a network error: don't hang the exit
                 log.exception("Access-token renewal on exit failed")
         stop.set()
+        try:
+            scanner.shutdown()                  # its worker only; ON / OFF stays as saved
+        except Exception:
+            log.exception("Signal scanner shutdown failed")
         if awake is not None:
             awake.terminate()
 

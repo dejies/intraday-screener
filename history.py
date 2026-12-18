@@ -9,6 +9,9 @@
     python history.py export RELIANCE --interval 5 --from 2026-01-01 --out reliance_5m.csv
     python history.py alerts --days 5           # alerts the dashboard saved (all types)
     python history.py alerts --severity HIGH CRITICAL --unacked
+    python history.py watch-report              # do the Breakout watch signals beat chance? (an HTML report)
+    python history.py watch-report --from 2026-12-01 --to 2026-12-19 --no-open
+    python history.py model-test                # breakout model step 1: does it predict more than the obvious? (HTML)
 
 Backfills are incremental and resumable: re-running only downloads what is missing. While the app runs it
 does this by itself every night (BACKFILL_START, 21:00). Requests are counted in the shared Dhan request
@@ -187,6 +190,63 @@ def cmd_alerts(args) -> None:
         print(f"{a['session_day']} {a['time']}  {sev:<8} {ack} {a.get('kind', 'breakout'):<19} {who:<12} {a.get('text') or ''}")
 
 
+# ------------------------------------------------------------------- breakout watch report
+def cmd_watch_report(args) -> None:
+    """Breakout watch signals against similar stocks without a signal, from the stored candles (no Dhan requests)."""
+    from screener import watch_report
+    store = MarketStore(args.db)
+    start = date.fromisoformat(args.date_from) if args.date_from else None
+    end = date.fromisoformat(args.date_to) if args.date_to else None
+    series = _watchlist_series(args.watchlist)
+    print("Reading the saved signals and 5-min candles (this takes a minute or two on a large database)...")
+    report = watch_report.build(store, config, start, end, series_by_symbol=series,
+                                progress=lambda i, n: print(f"  {i:,} of {n:,} stocks", flush=True))
+    a, b = report["period"]
+    out = Path(args.out) if args.out else config.DATA_DIR / "reports" / f"breakout-watch-{a}_{b}.html"
+    watch_report.write(report, out)
+    print(watch_report.text_summary(report))
+    print(f"Report: {out}")
+    if not args.no_open:
+        import webbrowser
+        webbrowser.open(out.resolve().as_uri())
+
+
+# ------------------------------------------------------------------- breakout model (step 1)
+def _watchlist_series(path) -> dict:
+    if not Path(path).exists():
+        return {}
+    wl = pd.read_csv(path, dtype=str, usecols=lambda c: c in ("symbol", "series"))
+    if "series" not in wl.columns:
+        return {}
+    return {str(r.symbol).strip().upper(): r.series for r in wl.itertuples() if isinstance(r.series, str)}
+
+
+def cmd_model_test(args) -> None:
+    """Train breakout models on the stored candles and test them walk-forward on unseen days (no Dhan requests)."""
+    try:
+        import sklearn  # noqa: F401
+    except ImportError:
+        raise SystemExit("The model test needs scikit-learn: .venv/bin/python -m pip install -r requirements.txt "
+                         "(Windows: scripts\\run.bat -m pip install -r requirements.txt)")
+    from screener import breakout_model as bm
+    store = MarketStore(args.db)
+    start = date.fromisoformat(args.date_from) if args.date_from else None
+    end = date.fromisoformat(args.date_to) if args.date_to else None
+    print("Building the dataset from the stored 5-min candles, then training one model per block of days "
+          "(a few minutes on a year of history)...")
+    report = bm.run(store, config, start, end, series_by_symbol=_watchlist_series(args.watchlist),
+                    fold_days=args.fold_days, min_train_days=args.min_train_days, max_train_rows=args.max_train_rows,
+                    progress=lambda msg: print(f"  {msg}", flush=True))
+    a, b = report["data"]["period"]
+    out = Path(args.out) if args.out else config.DATA_DIR / "models" / f"breakout-model-test-{a}_{b}.html"
+    bm.write(report, out)
+    print(bm.text_summary(report))
+    print(f"Report: {out}")
+    if not args.no_open:
+        import webbrowser
+        webbrowser.open(out.resolve().as_uri())
+
+
 def main() -> None:
     _load_settings()                    # before the parser: its defaults (e.g. --workers) come from the config
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -235,6 +295,25 @@ def main() -> None:
     a.add_argument("--unacked", action="store_true", help="only alerts not acknowledged yet")
     a.add_argument("--limit", type=int, default=500)
     a.set_defaults(func=cmd_alerts)
+
+    w = sub.add_parser("watch-report", help="Breakout watch signals vs similar stocks without a signal (HTML report)")
+    w.add_argument("--from", dest="date_from", help="first session YYYY-MM-DD (default: the first day with signals)")
+    w.add_argument("--to", dest="date_to", help="last session YYYY-MM-DD (default: the last day with signals)")
+    w.add_argument("--out", help="HTML path (default: data/reports/breakout-watch-FROM_TO.html)")
+    w.add_argument("--watchlist", default=str(config.WATCHLIST_FILE), help="for each stock's series (EQ, BE, ...)")
+    w.add_argument("--no-open", action="store_true", help="don't open the report in the browser")
+    w.set_defaults(func=cmd_watch_report)
+
+    m = sub.add_parser("model-test", help="Breakout model step 1: train on the stored candles, test on unseen days (HTML report)")
+    m.add_argument("--from", dest="date_from", help="first session YYYY-MM-DD (default: the oldest 5-min candles)")
+    m.add_argument("--to", dest="date_to", help="last session YYYY-MM-DD (default: the newest)")
+    m.add_argument("--fold-days", type=int, default=20, help="session days per test block (default 20)")
+    m.add_argument("--min-train-days", type=int, default=60, help="days before the first test block (default 60)")
+    m.add_argument("--max-train-rows", type=int, default=300_000, help="points sampled per training run (default 300,000)")
+    m.add_argument("--out", help="HTML path (default: data/models/breakout-model-test-FROM_TO.html)")
+    m.add_argument("--watchlist", default=str(config.WATCHLIST_FILE), help="for each stock's series (EQ, BE, ...)")
+    m.add_argument("--no-open", action="store_true", help="don't open the report in the browser")
+    m.set_defaults(func=cmd_model_test)
 
     args = p.parse_args()
     args.func(args)

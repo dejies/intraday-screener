@@ -1078,6 +1078,7 @@
     if (Date.now() - DETAIL.at > 10000) loadQuote();
   }
   $("detailClose").addEventListener("click", closeDetail);
+  window.ScreenerDetail = { open: openDetail };          // the chart panel, for the Intraday signals window (scanner.js)
   window.ScreenerTable = {
     renderWatch(el, rows, extra) {
       watchExtra = extra || (() => "");

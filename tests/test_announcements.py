@@ -15,7 +15,7 @@ import config
 from screener import announcements as an
 from screener import market_calendar
 from screener import settings as st
-from screener.store import MarketStore
+from screener.store import SCHEMA_VERSION, MarketStore
 
 NOW = datetime(2026, 12, 3, 16, 45)            # a Thursday; tests trade every weekday (empty holiday calendar)
 URL = "https://nsearchives.nseindia.com/content/RSS/Online_announcements.xml"
@@ -429,7 +429,7 @@ def test_rules_file_reload_relabels_and_a_broken_file_keeps_the_last_good_rules(
 # ----------------------------------------------------------------------------- storage
 def test_saved_and_restored_after_a_restart(cfg, tmp_path):
     store = MarketStore(tmp_path / "m.sqlite")
-    assert store.conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()[0] == "10"
+    assert store.conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()[0] == str(SCHEMA_VERSION)
     m, _, _ = manager(cfg, store=store)
     m.fetch_all("t")
     ksh_ids = card(m, "KSHINTL")["ids"]

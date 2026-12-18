@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pandas as pd
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 DAILY = "D"
 
 SCHEMA = """
@@ -242,6 +242,50 @@ CREATE TABLE IF NOT EXISTS announcements (      -- v10: NSE corporate announceme
     seen_at      TEXT                          -- read in the Announcements window
 );
 CREATE INDEX IF NOT EXISTS announcements_by_day ON announcements (session_day, symbol);
+
+CREATE TABLE IF NOT EXISTS candlestick_patterns (   -- v11: Intraday signal scanner (screener/signal_scanner/)
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    symbol           TEXT NOT NULL,
+    pattern_name     TEXT NOT NULL,
+    direction        TEXT NOT NULL,                 -- bullish / bearish / neutral
+    timeframe        INTEGER NOT NULL,              -- candle size, minutes
+    candle_timestamp TEXT NOT NULL,                 -- the pattern's last candle (start time, IST)
+    reference_price  REAL,                          -- that candle's close
+    detail           TEXT,                          -- JSON, e.g. an inside bar's breakout levels
+    created_at       TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS patterns_by_key ON candlestick_patterns (symbol, pattern_name, timeframe, candle_timestamp);
+CREATE INDEX IF NOT EXISTS patterns_by_time ON candlestick_patterns (candle_timestamp);
+
+CREATE TABLE IF NOT EXISTS intraday_signals (       -- v11: confirmed signals of the Intraday signal scanner
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    symbol           TEXT NOT NULL,
+    company_name     TEXT,
+    direction        TEXT NOT NULL,                 -- bullish / bearish
+    pattern_name     TEXT NOT NULL,
+    timeframe        INTEGER NOT NULL,
+    ltp              REAL,
+    rvol             REAL,
+    macd             REAL,
+    macd_signal      REAL,
+    rsi              REAL,
+    adx              REAL,
+    plus_di          REAL,
+    minus_di         REAL,
+    vwap             REAL,
+    ema_alignment    TEXT,
+    rs_nifty         REAL,
+    rs_sector        REAL,
+    rs_detail        TEXT,                          -- JSON: every RS period, the sector and its benchmark
+    signal_score     INTEGER,
+    signal_category  TEXT,                          -- Strong / Moderate / Weak
+    candle_timestamp TEXT NOT NULL,                 -- the pattern candle (start time, IST)
+    signal_timestamp TEXT NOT NULL,                 -- when it first qualified (IST)
+    session_day      TEXT NOT NULL,
+    created_at       TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS signals_by_key ON intraday_signals (symbol, direction, timeframe, candle_timestamp);
+CREATE INDEX IF NOT EXISTS signals_by_day ON intraday_signals (session_day, direction);
 
 CREATE TABLE IF NOT EXISTS backtest_trades (
     run_id TEXT NOT NULL, variant TEXT NOT NULL, strategy TEXT NOT NULL, symbol TEXT NOT NULL, sector TEXT,

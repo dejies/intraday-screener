@@ -26,7 +26,7 @@ GATES = {
 }
 GROUPS = ["Universe and session", "Strategies", "Setup score", "Hard filters and votes", "Indicators and timeframes",
           "Candidates", "Alerts", "Refresh intervals", "Access token", "Dashboard", "World news", "Breakout watch",
-          "Announcements", "Stock list", "Dhan request limits and history backfill"]
+          "Announcements", "Stock list", "Dhan request limits and history backfill", "Signal scanner"]
 
 
 def F(key, label, type_, group, **kw) -> dict:
@@ -282,8 +282,75 @@ def _fields() -> list[dict]:
         F("DAILY_PREFETCH_START", "From (IST)", "time", GROUPS[14],
           help="on trading days, until 09:00; ~3,200 stocks take ~15-20 min when nothing is stored yet"),
     ]
+    f += _signal_scanner_fields(GROUPS[15])
     for x in f:
         x.setdefault("restart", False)
+    return f
+
+
+def _signal_scanner_fields(g: str) -> list[dict]:
+    """Settings → Signal scanner (screener/signal_scanner/): all apply while the app runs; a change of the universe,
+    the timeframes or the history fetch restarts only the scanner."""
+    from .signal_scanner.config import ALL_PATTERNS, RS_CHOICES, TIMEFRAMES, WEIGHT_KEYS, DEFAULT_TOLERANCES
+    from .signal_scanner.universe import INDEX_FILES
+    f = [
+        F("SIGNAL_SCANNER_ENABLED", "Intraday signal scanner ON", "bool", g,
+          help="also the 📡 Signals control in the dashboard header; it starts with the app when left ON"),
+        F("SIGNAL_SCANNER_UNIVERSE", "Stocks of these NSE indices", "multi", g, options=list(INDEX_FILES), min_items=1,
+          help="NSE Indices' official constituent files, refreshed daily; duplicates removed (the scanner restarts)"),
+        F("SIGNAL_SCANNER_MAX_PRICE", "Only stocks below (₹, 0 = no limit)", "float", g, min=0, max=1_000_000),
+        F("SIGNAL_SCANNER_TIMEFRAMES", "Candle sizes scanned (min)", "multi", g, options=list(TIMEFRAMES), min_items=1,
+          help="60 = 09:15, 10:15 … 15:15; completed candles only (the scanner restarts)"),
+        F("SIGNAL_SCANNER_PATTERNS", "Candlestick patterns", "multi", g, options=list(ALL_PATTERNS), min_items=1,
+          help="Doji and Inside Bar are neutral: an inside bar counts once a close breaks the mother candle"),
+        F("SIGNAL_SCANNER_PATTERN_LOOKBACK", "Pattern on one of the last (candles)", "int", g, min=1, max=5),
+        F("SIGNAL_SCANNER_PATTERN_TREND", "Reversal patterns need the opposite move before them", "bool", g),
+    ]
+    tol_help = {"doji_body": "share of the range", "small_body": "share of the range", "star_body": "× the first body",
+                "long_body": "× the average body", "long_body_range": "share of the range",
+                "shadow_ratio": "× the body", "opposite_shadow": "share of the range",
+                "marubozu_shadow": "share of the range", "soldier_body": "share of the range",
+                "soldier_shadow": "share of the range", "tweezer_pct": "% of the price", "trend_bars": "candles",
+                "avg_bars": "candles", "inside_confirm_bars": "candles"}
+    for k in DEFAULT_TOLERANCES:
+        is_int = k in ("trend_bars", "avg_bars", "inside_confirm_bars")
+        f.append(F(f"SIGNAL_SCANNER_PATTERN_TOLERANCES.{k}", f"Pattern tolerance: {k.replace('_', ' ')} ({tol_help[k]})",
+                   "int" if is_int else "float", g, min=1 if is_int else 0, max=50 if is_int else 10))
+    f += [
+        F("SIGNAL_SCANNER_RVOL_MIN", "RVOL at least (×)", "float", g, min=0, max=50),
+        F("SIGNAL_SCANNER_RVOL_MODE", "RVOL measured on", "choice", g, options=["candle", "day"],
+          help="candle = the pattern candle vs the same candle of the last 20 sessions; day = today so far vs the same time of day"),
+        F("SIGNAL_SCANNER_MACD_MODE", "MACD condition", "choice", g, options=["signal", "fresh_cross", "signal_and_zero"],
+          help="signal = MACD above (below) its signal line; fresh_cross = crossed recently; signal_and_zero = also above (below) 0"),
+        F("SIGNAL_SCANNER_MACD_CROSS_BARS", "A fresh MACD cross: within (candles)", "int", g, min=1, max=20),
+        F("SIGNAL_SCANNER_RSI_LEVEL", "RSI level (bullish above, bearish below)", "float", g, min=1, max=99),
+        F("SIGNAL_SCANNER_RSI_OVERBOUGHT", "RSI overbought above (partial points)", "float", g, min=1, max=100),
+        F("SIGNAL_SCANNER_RSI_OVERSOLD", "RSI oversold below (partial points)", "float", g, min=0, max=99),
+        F("SIGNAL_SCANNER_ADX_MIN", "ADX at least (trend)", "float", g, min=0, max=100),
+        F("SIGNAL_SCANNER_ADX_STRONG", "ADX strong trend from (full points)", "float", g, min=0, max=100),
+        F("SIGNAL_SCANNER_VWAP_REQUIRED", "Price above (below) VWAP is required", "bool", g),
+        F("SIGNAL_SCANNER_VWAP_BUFFER_PCT", "… by at least (%)", "float", g, min=0, max=5),
+        F("SIGNAL_SCANNER_EMA_MODE", "EMA 9 > 20 > 50 alignment", "choice", g, options=["optional", "mandatory"],
+          help="optional = adds points; mandatory = also required"),
+        F("SIGNAL_SCANNER_EMA_REQUIRE_200", "Alignment also needs EMA 50 above (below) EMA 200", "bool", g),
+        F("SIGNAL_SCANNER_RS_PERIOD", "Relative strength period", "choice", g, options=list(RS_CHOICES),
+          help="all = 60m, day and 5 days must all agree"),
+        F("SIGNAL_SCANNER_RS_NIFTY_MIN", "RS vs NIFTY 50 above (points)", "float", g, min=0, max=10),
+        F("SIGNAL_SCANNER_RS_SECTOR_MIN", "RS vs sector above (points)", "float", g, min=0, max=10),
+        F("SIGNAL_SCANNER_RS_SECTOR_REQUIRED", "RS vs sector is required", "bool", g,
+          help="off: it only adds points, and a stock without a sector can qualify"),
+    ]
+    for k in WEIGHT_KEYS:
+        f.append(F(f"SIGNAL_SCANNER_WEIGHTS.{k}", f"Score weight: {k.replace('_', ' ')}", "int", g, min=0, max=100))
+    f += [
+        F("SIGNAL_SCANNER_PARTIAL_CREDIT", "Points outside the preferred RSI / ADX range (share)", "float", g, min=0, max=1),
+        F("SIGNAL_SCANNER_STRONG_SCORE", "Score band: Strong from", "int", g, min=0, max=100),
+        F("SIGNAL_SCANNER_MODERATE_SCORE", "Score band: Moderate from", "int", g, min=0, max=100),
+        F("SIGNAL_SCANNER_MIN_SCORE", "Hide signals and setups scoring below", "int", g, min=0, max=100),
+        F("SIGNAL_SCANNER_REFRESH_SECONDS", "Re-check price, VWAP and RS every (s)", "float", g, min=1, max=300),
+        F("SIGNAL_SCANNER_FETCH_HISTORY", "Fill missing candle history from Dhan (once per stock)", "bool", g,
+          help="off = no Dhan requests at all; on = background share of the request budget, like the nightly backfill"),
+    ]
     return f
 
 
@@ -453,6 +520,15 @@ def cross_checks(cfg) -> dict[str, str]:
         errs["DAILY_PREFETCH_START"] = "must be before 09:00, when the screener loads the day's history"
     if getattr(cfg, "REQUEST_BACKGROUND_FRACTION", 0.7) > getattr(cfg, "REQUEST_BUDGET_FRACTION", 0.9):
         errs["REQUEST_BACKGROUND_FRACTION"] = "can't be above the share for the whole app"
+    if getattr(cfg, "SIGNAL_SCANNER_MODERATE_SCORE", 65) > getattr(cfg, "SIGNAL_SCANNER_STRONG_SCORE", 80):
+        errs["SIGNAL_SCANNER_MODERATE_SCORE"] = "can't be above the Strong band"
+    if getattr(cfg, "SIGNAL_SCANNER_ADX_MIN", 20) > getattr(cfg, "SIGNAL_SCANNER_ADX_STRONG", 25):
+        errs["SIGNAL_SCANNER_ADX_STRONG"] = "must be at least the ADX minimum"
+    if not (getattr(cfg, "SIGNAL_SCANNER_RSI_OVERSOLD", 30) < getattr(cfg, "SIGNAL_SCANNER_RSI_LEVEL", 50)
+            < getattr(cfg, "SIGNAL_SCANNER_RSI_OVERBOUGHT", 70)):
+        errs["SIGNAL_SCANNER_RSI_LEVEL"] = "must be between the oversold and the overbought levels"
+    if sum((getattr(cfg, "SIGNAL_SCANNER_WEIGHTS", {}) or {}).values()) <= 0:
+        errs["SIGNAL_SCANNER_WEIGHTS.pattern"] = "at least one weight must be above 0"
     r = cfg.ALERT_RULES.get("rvol_cross", {})
     if r.get("rearm_below", 0) >= r.get("threshold", 1):
         errs["ALERT_RULES.rvol_cross.rearm_below"] = "must be below the threshold"
@@ -509,7 +585,10 @@ def apply(cfg, changes: dict, defaults: dict, reset: list[str] | None = None) ->
     for k in ("MACD_FAST", "MACD_SLOW", "RVOL_MIN_SESSIONS", "RVOL_LOOKBACK_SESSIONS", "SCORE_BOUNDS",
               "SCORE_WEIGHTS", "ALERT_RULES", "MIN_PRICE", "MAX_PRICE", "TABLE_CHG_PCT_MIN", "TABLE_CHG_PCT_MAX",
               "PV_VOLUME_UP", "PV_VOLUME_DOWN", "BACKFILL_START", "BACKFILL_STOP", "REQUEST_BUDGET_FRACTION",
-              "REQUEST_BACKGROUND_FRACTION", "DAILY_PREFETCH_START"):
+              "REQUEST_BACKGROUND_FRACTION", "DAILY_PREFETCH_START", "SIGNAL_SCANNER_MODERATE_SCORE",
+              "SIGNAL_SCANNER_STRONG_SCORE", "SIGNAL_SCANNER_ADX_MIN", "SIGNAL_SCANNER_ADX_STRONG",
+              "SIGNAL_SCANNER_RSI_OVERSOLD", "SIGNAL_SCANNER_RSI_LEVEL", "SIGNAL_SCANNER_RSI_OVERBOUGHT",
+              "SIGNAL_SCANNER_WEIGHTS"):
         if hasattr(cfg, k):
             setattr(trial, k, copy.deepcopy(getattr(cfg, k)))
     for key, v in plan.items():

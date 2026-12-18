@@ -58,6 +58,8 @@ python3 -m venv .venv                      # private Python environment for this
 | `scripts/backup.sh --keep 10` | `scripts\backup.bat --keep 10` |
 | `.venv/bin/python manage.py check` | `scripts\check.bat` |
 | `.venv/bin/python history.py alerts --days 1` | `scripts\run.bat history.py alerts --days 1` |
+| `.venv/bin/python history.py watch-report` | `scripts\run.bat history.py watch-report` |
+| `.venv/bin/python history.py model-test` | `scripts\run.bat history.py model-test` |
 | `.venv/bin/python -m pytest` | `scripts\run.bat -m pytest` |
 
 Anywhere else this README says `.venv/bin/python`, use `scripts\run.bat` or `.venv\Scripts\python`.
@@ -491,6 +493,8 @@ python history.py status --symbol TCS            # one symbol with exact candle 
 .venv/bin/python history.py export RELIANCE --interval 5 --from 2026-01-01 --out reliance_5m.csv
 .venv/bin/python history.py export "NIFTY 50" --interval D
 .venv/bin/python history.py alerts --days 10               # alerts the dashboard saved
+.venv/bin/python history.py watch-report                   # do the Breakout watch signals beat chance? (HTML report)
+.venv/bin/python history.py model-test                     # breakout model step 1: does it predict more than the obvious?
 ```
 
 - **Incremental and resumable.** Re-running a backfill downloads only what's missing. If it stops
@@ -516,7 +520,8 @@ python history.py status --symbol TCS            # one symbol with exact candle 
   Tables: `candles` (interval `'D'` = daily, `'5'` = 5-min; timestamps in IST; intraday `ts` is the
   bar's start time), `instruments`, `coverage`, `alerts`, `indicator_snapshots`, `scanner_candidates`,
   `candidate_events`, `scanner_evaluations`, `strategy_config`, `backtest_runs`, `backtest_trades`,
-  `company_info`, `meta`.
+  `company_info`, `candlestick_patterns` and `intraday_signals` (the [signal scanner](#intraday-signal-scanner-candlestick-patterns-with-confirmation)),
+  `meta`.
 
 ## Dhan request limits and the nightly backfill
 
@@ -814,6 +819,62 @@ look at the chart, not to buy; many coils break down instead. Thresholds: Settin
 two alert types can be switched off or re-graded under Alerts. In watchlist mode it needs the 1-min candles
 (`RVOL_SPIKE_ENABLED` with `RVOL_SPIKE_INTERVAL_MIN = 1`, the default). Details and the formulas:
 `technical_indicators_calculations.md` §20.1.
+
+#### Breakout watch report: the signals against chance
+
+```bash
+.venv/bin/python history.py watch-report                        # Windows: scripts\run.bat history.py watch-report
+.venv/bin/python history.py watch-report --from 2026-12-01 --to 2026-12-19 --no-open
+```
+
+The report (`screener/watch_report.py`) compares the saved signals with **similar stocks that had no signal**,
+because a stock sitting just under a level crosses it fairly often anyway. It reads only the database (no
+Dhan requests) and writes `data/reports/breakout-watch-FROM_TO.html`, which it opens in the browser.
+
+- **Both groups are measured the same way**, from the stored 5-min candles: each candle close from 09:30 to
+  15:10 of a filter-passing stock under a resistance zone (the watch's own levels, at most 1.5% away) is a
+  sample. A signal is measured from the first candle close after it. Every other sample is a no-signal sample,
+  except the minutes just after one of that stock's signals.
+- **Matched:** each signal is compared with no-signal samples just as far below their level, moving as much
+  (quiet / normal / lively) and at the same time of day. The **edge** is the signals' break-out rate minus
+  that expected rate, with a 95% range. If the range includes 0, the signals can't be told apart from chance yet.
+  A verdict needs about 30 signals.
+- **By stock** and **Every signal** list the stocks by name: each stock's signals and how they went, and every
+  signal with its time, level, distance and result, filtered by stock or signal type (click a stock in the first
+  table). A few signals per stock show which stocks fired, not that one stock's signals are better.
+- It also shows how often *any* stock near a level breaks out (by distance, volatility and time of day) and the
+  live measure from the `watch_signals` table. The live measure counts breaks inside the signal's own candle,
+  which the 5-min comparison can't see; those signals are listed as left out.
+- The default period is the days with signals. The no-signal side uses only those days. Run it after a few weeks
+  of live mode, and again as data builds up. It ranks the signals; it isn't a trading result (no costs, entries or exits).
+
+#### Breakout model, step 1: does it predict more than the obvious?
+
+```bash
+.venv/bin/python -m pip install -r requirements.txt            # once: scikit-learn (Windows: scripts\run.bat -m pip install -r requirements.txt)
+.venv/bin/python history.py model-test                         # Windows: scripts\run.bat history.py model-test
+.venv/bin/python history.py model-test --from 2026-01-01 --fold-days 20 --min-train-days 60 --no-open
+```
+
+A learning experiment (`screener/breakout_model.py`): can a model trained on the stored candles give better odds
+that a stock just under a level breaks it within 10 minutes? It reads only the database (no Dhan requests), takes a
+few minutes on a year of history and writes `data/models/breakout-model-test-FROM_TO.html`.
+
+- **Data:** the Breakout watch report's points (every 5-min close of a liquid EQ stock under a level at most 1.5%
+  away) with 25 features known at that close: distance and type of the level, tests, squeeze, volume, VWAP, the
+  day's change and range, ATR, NIFTY 50 and market breadth. Label: a high in the next 10 minutes cleared the level.
+- **Walk-forward:** blocks of 20 days, each predicted by models trained only on the days before it, so every
+  prediction is for a day the model never saw.
+- **Yardstick:** a *distance model* that knows only how far below the level the stock is, how much it moves and
+  the time of day. Much of a short-term "breakout" is mechanics (a stock 0.01% under a level needs a 0.06% tick),
+  so the question is what the other features add. Gradient boosting and logistic regression use all the features.
+- **Scores:** the error removed against the yardstick (95% range from resampling whole days), AUC (ranking; 0.5 =
+  a coin) and the break rate of the top 10% each one ranks highest, plus block-by-block results and which
+  features the model leans on.
+- **First result on the Mac's history** (254 days, 1.18 million points): the distance model alone ranks with AUC
+  0.904; all 25 features 0.908, removing 1.7% more error (95% range 1.4–2.0%), better in 10 of 10 blocks. Real but
+  small: most of what is predictable is how close the stock is. Step 2 (a rule-based trade on the top picks, after
+  costs) is the test that matters. The app runs without scikit-learn; only this command needs it.
 
 ## Scanning every NSE stock (WebSocket feed)
 
@@ -1119,6 +1180,36 @@ Headlines are matched by name, so an article that only says "the Tata group comp
 until you add that word, and a common word in a company name can match unrelated news. Read the item
 before acting on it.
 
+## Intraday signal scanner (candlestick patterns with confirmation)
+
+A plugin you switch on and off while the app runs (**📡 Signals** in the header, or Settings → Signal scanner).
+It checks the stocks of NIFTY 500, NIFTY MIDCAP 150 and NIFTY SMALLCAP 250 (from NSE Indices' official files,
+duplicates removed, priced below ₹1000) for a **candlestick pattern on a completed candle** (60 min by default;
+5, 15 and 30 too) and lists it when the readings agree:
+
+- **Bullish confirmed:** a bullish pattern, RVOL ≥ 2.5 (the candle vs the same candle of the last 20 sessions),
+  MACD above its signal, RSI > 50, ADX ≥ 20 with +DI > −DI, price above VWAP, stronger than NIFTY 50 and than
+  its sector. **Bearish confirmed** is the mirror image. EMA 9 > 20 > 50 adds points.
+- **Developing:** the pattern and the volume are there, something else isn't yet; the window says what.
+- 16 patterns: Bullish / Bearish Engulfing, Hammer, Shooting Star, Morning / Evening Star, Three White Soldiers,
+  Three Black Crows, Piercing Line, Dark Cloud Cover, Bullish / Bearish Marubozu, Tweezer Bottom / Top, Inside
+  Bar (a signal only once a close breaks the mother candle) and Doji (neutral, never a signal on its own).
+- A score of 0–100 from configurable weights: Strong from 80, Moderate from 65. With the default weights a
+  confirmed signal always scores 80 or more.
+
+**Using it:** click **📡 Signals: OFF** → switch *Intraday Signal Scanner* ON. It is saved, so it starts with the
+app next time. *Open scanner window* (or <kbd>I</kbd>) shows the five tabs: Bullish confirmed, Bearish confirmed,
+Developing bullish, Developing bearish and Signal history. Click a header to sort, double-click a row for the
+chart; tick the candle sizes to scan at the top. Closing the window doesn't stop the scanner; **Stop** pauses it
+(still ON), **OFF** stops it and frees its memory. An error stops only the scanner (**Restart** retries).
+
+**No extra Dhan requests:** it reads the candles in `data/market.sqlite`, the screener's full scan and the live
+feed. Each confirmed signal is saved once to the `intraday_signals` table, with its values when it qualified.
+Every pattern goes to `candlestick_patterns`. The rules, the formulas and every setting are in
+[docs/intraday-signal-scanner.md](docs/intraday-signal-scanner.md).
+
+A rule set, not a forecast: for learning, not advice.
+
 ## Access-token auto-renewal
 
 Dhan access tokens last 24 hours. Dhan's `RenewToken` call swaps a token that's **still valid** for a
@@ -1190,7 +1281,7 @@ pyproject.toml          package metadata, dependencies, console scripts, pytest 
 scripts/                setup.sh, start.sh, demo.sh, backup.sh (macOS / Linux); setup.bat, start.bat, demo.bat,
                         backup.bat, check.bat, run.bat, install_shortcuts.bat / .ps1 (desktop icon) (Windows)
 nse_holidays.csv        NSE trading holidays and special sessions (update each December)
-history.py              backfill / status / export / alerts for the SQLite history
+history.py              backfill / status / export / alerts / watch-report / model-test for the SQLite history
 backtest.py             replay saved history through the strategies (simulation only) and save a report
 config.py               all thresholds and settings (+ .env loader)
 universe.py             builds watchlist.csv: NSE lists + NSE sectors + Dhan IDs + Dhan Company Info (build / update / report)
@@ -1203,8 +1294,12 @@ screener/scoring.py     the 100-point setup score (bounded components, effective
 screener/candidates.py  candidate lifecycle (new / active / weakening / removed) and its events
 screener/alerts.py      alert centre: transition rules, severity, dedup / cooldown, feed monitor, persistence
 screener/watch.py       Breakout watch: coiling / pressing a level before the break, and the measured hit rate
+screener/watch_report.py  Breakout watch report: the signals against similar stocks without one (HTML)
+screener/breakout_model.py  breakout model step 1: dataset, walk-forward test against simple yardsticks (HTML)
 screener/announcements.py  NSE corporate announcements: feed, rule engine, duplicate folding, per-stock cards, schedule
 screener/mywatchlist.py My watchlist: your own stocks (data/my_watchlist.json), their filings and the headlines naming them
+screener/signal_scanner/  Intraday signal scanner plugin: plugin / controller (lifecycle), service, candles, patterns,
+                        relative strength, qualification, scoring, repository, universe, API (docs/intraday-signal-scanner.md)
 announcement_rules.json the bullish / bearish / watch / ignore rules for announcements (edit it)
 screener/dhan_client.py read-only DhanHQ v2 client (instruments, candles, LTP, company info)
 screener/dhan_budget.py the shared Dhan request budget: per-second/minute/hour/day counts in data/dhan_usage.sqlite, shared pause
@@ -1230,6 +1325,7 @@ static/index.html       dashboard page; static/css/app.css; static/js/app.js (st
 static/manifest.webmanifest, static/icons/  the app's name, colours and icon (window, taskbar, shortcuts)
 static/js/chart.js      SVG candle / volume / RVOL / MACD / RSI / ADX chart for the stock panel
 static/js/announce.js, static/js/mywatchlist.js  the floating Announcements and My watchlist windows
+static/js/scanner.js    the 📡 Signals header control and the Intraday signals window
 static/js/floatwin.js   dragging and placing those windows (top half opens downwards, bottom half upwards)
 static/settings.html    settings page (static/js/settings.js)
 static/backtests.html   saved backtest runs (static/js/backtests.js)
