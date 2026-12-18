@@ -188,8 +188,8 @@ gives a second, separate taskbar icon). Problems are written to `logs\launch.log
 On a Mac, `.venv/bin/python launch.py` does the same (the screener starts in a Terminal window; the app window
 needs Chrome or Edge).
 
-**In the browser:** the alert controls and the Settings and Backtests pages are under the **⚙** button
-at the top right. Click it to open the menu; click outside it, or press <kbd>Esc</kbd>, to close it.
+**In the browser:** the alert controls, the Settings and Backtests pages and the *How to read* guide are under
+the **⚙** button at the top right. Click it to open the menu; click outside it, or press <kbd>Esc</kbd>, to close it.
 
 1. Click **⚙ → Enable sound & notifications** once, and allow notifications if the browser asks. Browsers
    block sound until you click the page: after a reload, the first click anywhere switches it back on (the
@@ -578,7 +578,7 @@ The app must be running at night for this. On a Windows PC, set it not to sleep 
 
 | Part | What it does |
 |---|---|
-| **Header** | market phase and IST clock, NIFTY 50 level and change, breadth, *live push* / *polling* badge, Dhan feed state and last tick (live-feed mode), DATA STALE / FEED DISCONNECTED, 🔔 unread alerts, and the **⚙** menu (top right): *Enable sound & notifications*, *Sound on / off*, *Alert settings*, *Test alert*, *Settings*, *Backtests*. It closes when you click outside it or press <kbd>Esc</kbd> |
+| **Header** | market phase and IST clock, NIFTY 50 level and change, breadth, *live push* / *polling* badge, Dhan feed state and last tick (live-feed mode), DATA STALE / FEED DISCONNECTED, 🔔 unread alerts, and the **⚙** menu (top right): *Enable sound & notifications*, *Sound on / off*, *Alert settings*, *Test alert*, *Settings*, *Backtests*, *How to read*. It closes when you click outside it or press <kbd>Esc</kbd> |
 | **Sector strength** | each sector's index value (where it has one), day %, RS vs NIFTY 50 for 5/15/30/60 min and the day, state and rank. Sortable |
 | **Filter bar** | sector, strategy, minimum setup score, minimum Day RVOL, **Chg % from … to …** (change today vs the previous close), direction (vote bias). Applies to the candidate and vote tables. The Chg % band is checked on the server across every stock before the tables are cut to their row limit, and saved as a setting (`TABLE_CHG_PCT_MIN` / `MAX`); the others are remembered in this browser and filter the rows already on the page |
 | **Tabs** | All candidates · Strong Momentum · Early Breakout · Sector Leaders · Bullish / Bearish (votes) · Breakout watch · World news |
@@ -590,6 +590,7 @@ The app must be running at night for this. On a Windows PC, set it not to sleep 
 | **Alert bar** (bottom of the page) | the newest alert in one line, flashing in its severity colour, with the unread counts; click it, the 🔔 badge or press <kbd>A</kbd> to open the alert centre, <kbd>Esc</kbd> or <kbd>A</kbd> to close it, drag its top edge to resize (see [Alert centre](#alert-centre)) |
 | **Settings** (`/settings`) | see below |
 | **Backtests** (`/backtests`) | saved `backtest.py` runs: variants in-sample vs out-of-sample, equity curve, breakdowns, trades (see [Backtesting](#backtesting)) |
+| **How to read** (`/how-to-read`, opens in a new tab) | a guide to the candidates table: every column, what its colours, dots and tags mean, the setup-score parts, each strategy's checks and one row read end to end, drawn with the dashboard's own styles. It shows the default thresholds; the *How to read this* panel below the tables uses your current settings |
 
 The chart's indicators are calculated on the server from completed candles (the browser only draws
 them), so the chart and the tables never disagree. In live-feed mode the table's VWAP is the
@@ -1232,5 +1233,6 @@ static/js/announce.js, static/js/mywatchlist.js  the floating Announcements and 
 static/js/floatwin.js   dragging and placing those windows (top half opens downwards, bottom half upwards)
 static/settings.html    settings page (static/js/settings.js)
 static/backtests.html   saved backtest runs (static/js/backtests.js)
+static/how-to-read.html the How to read guide to the candidates table (static, no scripts)
 tests/                  pytest suite
 ```

@@ -1,0 +1,553 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to Read the Screener</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/static/icons/icon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/static/icons/icon-192.png">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#161a20" media="(prefers-color-scheme: dark)">
+<style>
+  /* Page colours. The --bull/--bear/--warn/--chip tokens are the dashboard's own (static/css/app.css), so the
+     sample cells below look exactly like the table. */
+  :root {
+    --bg: #f5f6f8; --panel: #ffffff; --text: #1a1f26; --muted: #5d6877; --border: #e1e5ea;
+    --bull: #0b7a43; --bull-bg: #e3f4ea; --bear: #c0262d; --bear-bg: #fbe8e9;
+    --accent: #2b59e0; --accent-soft: #e8eefc; --chip: #eef1f5; --warn: #8a5300; --warn-bg: #fff3dc;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0e1115; --panel: #161a20; --text: #e5e8ed; --muted: #97a2af; --border: #283039;
+      --bull: #3ecf8e; --bull-bg: #10291d; --bear: #ff6b6f; --bear-bg: #2d1416;
+      --accent: #7ea3ff; --accent-soft: #1b2438; --chip: #222831; --warn: #f2b558; --warn-bg: #2c220f;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0e1115; --panel: #161a20; --text: #e5e8ed; --muted: #97a2af; --border: #283039;
+    --bull: #3ecf8e; --bull-bg: #10291d; --bear: #ff6b6f; --bear-bg: #2d1416;
+    --accent: #7ea3ff; --accent-soft: #1b2438; --chip: #222831; --warn: #f2b558; --warn-bg: #2c220f;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15.5px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 28px 16px 56px; }
+  h1 { font-size: 27px; line-height: 1.2; margin: 0 0 6px; }
+  h2 { font-size: 19px; margin: 34px 0 10px; scroll-margin-top: 12px; }
+  h3 { font-size: 15.5px; margin: 0 0 4px; }
+  p { margin: 6px 0; }
+  a { color: var(--accent); }
+  .sub { color: var(--muted); margin: 0 0 18px; max-width: 760px; }
+  .topbar { display: flex; gap: 8px; margin: 0 0 18px; }
+  .btnlink { font-size: 13px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel);
+             color: var(--text); text-decoration: none; }
+  .btnlink:hover { border-color: var(--accent); }
+  .note { background: var(--warn-bg); color: var(--text); border-left: 3px solid var(--warn); border-radius: 8px;
+          padding: 10px 14px; margin: 14px 0; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; margin: 12px 0; }
+  nav.toc { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+  nav.toc a { text-decoration: none; font-size: 13px; padding: 3px 10px; border-radius: 999px; background: var(--panel);
+              border: 1px solid var(--border); color: var(--text); }
+  nav.toc a:hover { border-color: var(--accent); }
+  .doc { border-collapse: collapse; width: 100%; font-size: 14.5px; margin: 6px 0; }
+  .doc th, .doc td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  .doc th { color: var(--muted); font-weight: 600; font-size: 12.5px; }
+  .doc td:first-child { white-space: nowrap; }
+  .scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  ul { margin: 6px 0; padding-left: 20px; }
+  li { margin: 3px 0; }
+  kbd { font: 12px ui-monospace, Menlo, Consolas, monospace; border: 1px solid var(--border); border-bottom-width: 2px;
+        border-radius: 4px; padding: 0 4px; background: var(--chip); }
+  code { font: 13px ui-monospace, Menlo, Consolas, monospace; background: var(--chip); padding: 1px 4px; border-radius: 4px; }
+
+  /* Column guide: sample cell on the left, the explanation on the right */
+  .colcard { display: grid; grid-template-columns: 230px 1fr; gap: 6px 20px; }
+  .colcard .sample { background: var(--bg); border: 1px dashed var(--border); border-radius: 8px; padding: 10px;
+                     display: flex; flex-direction: column; gap: 6px; align-self: start; font-size: 12px; }
+  .colcard .sample .lbl { color: var(--muted); font-size: 11px; }
+  .colcard .label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 700; }
+  .colcard h3 { font-size: 17px; margin-bottom: 2px; }
+  .swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; vertical-align: -2px; margin-right: 6px;
+            border: 1px solid var(--border); }
+  @media (max-width: 680px) {
+    .colcard { grid-template-columns: 1fr; }
+    h1 { font-size: 23px; }
+  }
+
+  /* ---------------- the dashboard's own cell styles (copied from static/css/app.css) ---------------- */
+  .dash { font-variant-numeric: tabular-nums; font-size: 12px; }
+  table.dash { border-collapse: collapse; width: 100%; background: var(--panel); }
+  table.dash th, table.dash td { padding: 6px 5px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--border); }
+  table.dash th { font-size: 11px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); font-weight: 600; }
+  table.dash th:nth-child(-n+3), table.dash td:nth-child(-n+3) { text-align: left; }
+  .up { color: var(--bull); } .down { color: var(--bear); }
+  .muted { color: var(--muted); }
+  .dash .muted, .sample .muted { font-size: 12px; }
+  .tag { display: inline-block; padding: 0 5px; border-radius: 6px; font-size: 11px; background: var(--chip); margin-left: 3px; }
+  .tag.bo-up { background: var(--bull-bg); color: var(--bull); font-weight: 600; }
+  .tag.bo-down { background: var(--bear-bg); color: var(--bear); font-weight: 600; }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 4px; background: var(--muted); }
+  .dot.bull { background: var(--bull); } .dot.bear { background: var(--bear); }
+  .pct { color: var(--muted); font-size: 11px; margin-left: 3px; }
+  .sector.derived { font-style: italic; }
+  .rsi-ob, .rsi-os { color: var(--warn); font-weight: 600; }
+  .rv-hot { font-weight: 700; color: var(--warn); }
+  .state { font-size: 11px; margin-left: 3px; }
+  .st { display: inline-block; font-size: 10px; font-weight: 700; padding: 0 5px; border-radius: 6px; margin-left: 4px; letter-spacing: .02em; }
+  .st.new { background: var(--bull); color: #fff; }
+  .st.weakening { background: var(--warn-bg); color: var(--warn); }
+  .st.removed { background: var(--chip); color: var(--muted); }
+  tr.removed td { opacity: .55; }
+  tr.weakening td:first-child { box-shadow: inset 3px 0 var(--warn); }
+  tr.fresh td:first-child { box-shadow: inset 3px 0 var(--bull); }
+  .stag { display: inline-block; font-size: 10.5px; font-weight: 700; padding: 0 5px; border-radius: 6px; margin-right: 3px; border: 1px solid transparent; }
+  .stag.qualified { background: var(--bull-bg); color: var(--bull); }
+  .stag.weakening { border-color: var(--warn); color: var(--warn); }
+  .stag.removed { color: var(--muted); text-decoration: line-through; }
+  .stag.off { color: var(--muted); background: var(--chip); font-weight: 400; }
+  .sscore { font-weight: 700; font-size: 13px; }
+  .slabel { font-size: 10.5px; margin-left: 4px; padding: 0 5px; border-radius: 6px; background: var(--chip); color: var(--muted); }
+  .slabel.strong { background: var(--bull); color: #fff; } .slabel.good { background: var(--bull-bg); color: var(--bull); }
+  .slabel.watch { background: var(--warn-bg); color: var(--warn); }
+  .denom { color: var(--muted); font-size: 10.5px; margin-left: 2px; }
+  .sym { font-weight: 700; border-bottom: 1px dotted var(--muted); }
+</style>
+</head>
+<body>
+<main>
+
+<div class="topbar"><a class="btnlink" href="/">← Dashboard</a><a class="btnlink" href="/settings">Settings</a></div>
+<h1>Reading the candidates table</h1>
+<p class="sub">What every column of the screener's <strong>All candidates</strong> table means, and what its colours say.
+  The sample cells are drawn with the dashboard's own styles, using rows from a real screen. How a stock gets into the table at all (the filters and the scan)
+  is described in <code>docs/how-stocks-are-selected.html</code> in the project folder.</p>
+
+<div class="note">The numbers below are the <strong>default</strong> thresholds from <code>config.py</code>; the Settings page can change
+  them. The dashboard's own <em>How to read this</em> panel (below the tables) always uses your current settings, and hovering
+  any cell shows the exact values behind it. The score ranks setups. <strong>It is not a probability of profit</strong>, and these
+  thresholds haven't been backtested.</div>
+
+<nav class="toc" aria-label="Sections">
+  <a href="#glance">The table</a><a href="#colours">Colours</a><a href="#rows">Row markers</a>
+  <a href="#c-rank">#</a><a href="#c-symbol">Symbol</a><a href="#c-sector">Sector</a><a href="#c-score">Setup score</a>
+  <a href="#c-strat">Strategies</a><a href="#c-price">LTP · Chg %</a><a href="#c-rvol">RVOL</a><a href="#c-vs">vs Sector</a>
+  <a href="#c-srs">Sector RS</a><a href="#c-macd">MACD</a><a href="#c-rsi">RSI</a><a href="#c-dmi">DMI · ADX</a>
+  <a href="#c-vwap">VWAP %</a><a href="#c-ema">EMA 5m</a><a href="#c-break">Break · Since</a><a href="#example">One row, end to end</a>
+</nav>
+
+<!-- ======================================================================================== -->
+<h2 id="glance">The table at a glance</h2>
+<p>Five rows from your screen. Ranks look out of order when the table is sorted by another column (an arrow next to a
+  header marks the sort column); click <strong>#</strong> to go back to rank order.</p>
+<div class="card scroll" style="padding:6px 8px">
+<table class="dash">
+  <thead><tr><th>#</th><th>Symbol</th><th>Sector</th><th>Setup score</th><th>Strategies</th><th>LTP</th><th>Chg %</th>
+    <th>RVOL day · 5m</th><th>vs Sector</th><th>Sector RS</th><th>MACD</th><th>RSI</th><th>DMI · ADX</th><th>VWAP %</th>
+    <th>EMA 5m</th><th>Break</th><th>Since</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>2</td><td><span class="sym">SUDARSCHEM</span></td><td>Chemicals</td>
+      <td><span class="sscore">82</span><span class="slabel strong">Strong</span></td>
+      <td><span class="stag qualified">MOM</span><span class="stag removed">BRK</span><span class="stag qualified">LDR</span></td>
+      <td>1,133.60</td><td><span class="up">+3.16%</span></td>
+      <td><span class="rv-hot">3.66×</span> · <span class="rv-hot">9.04×</span></td>
+      <td><span class="up">+2.42</span><span class="pct">P94</span></td><td><span class="up">+0.47</span></td>
+      <td><span class="dot bull"></span><span class="up">+0.86</span><span class="state up">▲</span></td>
+      <td>57↘</td><td><span class="dot bull"></span>44/8 · 37↗</td>
+      <td><span class="dot bull"></span><span class="up">+0.18</span><span class="tag bo-up">reclaim</span></td>
+      <td><span class="dot bull"></span><span class="dot bull"></span><span class="dot bull"></span><span class="dot bull"></span><span class="tag bo-up">↑</span></td>
+      <td><span class="muted">—</span></td><td>09:45</td>
+    </tr>
+    <tr>
+      <td>3</td><td><span class="sym">BLS</span></td><td>Consumer …</td>
+      <td><span class="sscore">80</span><span class="slabel strong">Strong</span></td>
+      <td><span class="stag qualified">MOM</span><span class="stag weakening">BRK</span><span class="stag weakening">LDR</span></td>
+      <td>290.20</td><td><span class="up">+3.46%</span></td>
+      <td><span class="rv-hot">5.75×</span> · <span class="rv-hot">9.85×</span></td>
+      <td><span class="up">+3.02</span><span class="pct">P90</span></td><td><span class="up">+0.17</span></td>
+      <td><span class="dot bull"></span><span class="up">+0.84</span><span class="state up">▲</span></td>
+      <td><span class="rsi-ob">78↗</span></td><td><span class="dot bull"></span>39/11 · 31↗</td>
+      <td><span class="dot bull"></span><span class="up">+2.27</span><span class="tag bo-up">reclaim</span></td>
+      <td><span class="dot bull"></span><span class="dot bull"></span><span class="dot bull"></span><span class="dot bull"></span><span class="tag bo-up">↑</span></td>
+      <td><span class="muted">—</span></td><td>15:06</td>
+    </tr>
+    <tr class="weakening">
+      <td></td><td><span class="sym">KIRLPNU</span><span class="st weakening">weakening</span></td><td>Capital Goo…</td>
+      <td><span class="sscore">54</span><span class="slabel watch">Watch</span></td>
+      <td><span class="stag off">MOM</span><span class="stag weakening">BRK</span><span class="stag off">LDR</span></td>
+      <td>749.10</td><td><span class="up">+3.47%</span></td>
+      <td>2.30× · 1.69×</td>
+      <td><span class="up">+3.91</span><span class="pct">P92</span></td><td><span class="down">-0.70</span></td>
+      <td><span class="dot bull"></span><span class="up">+0.52</span><span class="state muted">↑</span><span class="tag bo-up">× ↑</span></td>
+      <td>56↗</td><td><span class="dot bull"></span>23/14 · 22↗</td>
+      <td><span class="dot bull"></span><span class="up">+0.28</span><span class="tag bo-up">reclaim</span></td>
+      <td><span class="dot bull"></span><span class="dot bull"></span><span class="dot bull"></span><span class="dot bull"></span><span class="tag bo-up">↑</span><span class="tag bo-up">9×20 ↑</span></td>
+      <td><span class="muted">—</span></td><td>09:40</td>
+    </tr>
+    <tr class="removed">
+      <td></td><td><span class="sym">SBIFUNDS</span><span class="st removed">removed</span></td><td><span class="muted">—</span></td>
+      <td><span class="sscore">44</span><span class="denom">/65</span><span class="slabel">data?</span></td>
+      <td><span class="stag off">MOM</span><span class="stag removed">BRK</span><span class="stag off">LDR</span></td>
+      <td>548.90</td><td><span class="up">+3.11%</span></td>
+      <td><span class="rv-hot">9.45×</span> · <span class="rv-hot">26.69×</span></td>
+      <td><span class="muted">—</span></td><td><span class="muted">—</span></td>
+      <td><span class="dot bear"></span><span class="down">-0.84</span><span class="state down">↓</span><span class="tag bo-down">× ↓</span></td>
+      <td>46↘</td><td><span class="dot bear"></span>19/31 · 36↘</td>
+      <td><span class="dot bull"></span><span class="up">+0.14</span><span class="tag bo-up">reclaim</span></td>
+      <td><span class="dot bull"></span><span class="dot bull"></span><span class="dot bull"></span><span class="dot bull"></span><span class="tag bo-down">9×20 ↓</span></td>
+      <td><span class="muted">—</span></td><td>09:33</td>
+    </tr>
+    <tr class="removed">
+      <td></td><td><span class="sym">TATACAP</span><span class="st removed">removed</span></td><td>Financial Se…</td>
+      <td><span class="sscore">46</span><span class="slabel">Low</span></td>
+      <td><span class="stag removed">MOM</span><span class="stag off">BRK</span><span class="stag off">LDR</span></td>
+      <td>343.45</td><td><span class="up">+0.88%</span></td>
+      <td><span class="rv-hot">7.51×</span> · <span class="rv-hot">3.57×</span></td>
+      <td><span class="up">+0.34</span><span class="pct">P65</span></td><td><span class="up">+0.27</span></td>
+      <td><span class="dot bull"></span><span class="up">+0.11</span><span class="state muted">↑</span></td>
+      <td>47↘</td><td><span class="dot bear"></span>28/33 · 26↗</td>
+      <td><span class="dot bull"></span><span class="up">+0.17</span><span class="tag bo-up">reclaim</span></td>
+      <td><span class="dot bull"></span><span class="dot bull"></span><span class="dot bull"></span><span class="dot bull"></span><span class="tag bo-up">↑</span></td>
+      <td><span class="muted">—</span></td><td>09:31</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+
+<!-- ======================================================================================== -->
+<h2 id="colours">The colour language</h2>
+<div class="card scroll">
+<table class="doc">
+  <thead><tr><th>Colour</th><th>Means</th><th>Examples</th></tr></thead>
+  <tbody>
+    <tr><td><span class="swatch" style="background:var(--bull)"></span><strong>Green</strong></td>
+      <td>Positive or bullish: price above the line, the indicator votes bullish, the stock beats its comparison</td>
+      <td class="dash"><span class="up">+3.46%</span> &nbsp;<span class="dot bull"></span> &nbsp;<span class="tag bo-up">reclaim</span> &nbsp;<span class="stag qualified">MOM</span></td></tr>
+    <tr><td><span class="swatch" style="background:var(--bear)"></span><strong>Red</strong></td>
+      <td>Negative or bearish</td>
+      <td class="dash"><span class="down">-0.70</span> &nbsp;<span class="dot bear"></span> &nbsp;<span class="tag bo-down">lost</span> &nbsp;<span class="tag bo-down">9×20 ↓</span></td></tr>
+    <tr><td><span class="swatch" style="background:var(--warn)"></span><strong>Orange</strong></td>
+      <td>Look here: unusually high volume, RSI at an extreme, a setup that is fading, or a mid-level score</td>
+      <td class="dash"><span class="rv-hot">5.75×</span> &nbsp;<span class="rsi-ob">78↗</span> &nbsp;<span class="stag weakening">BRK</span> &nbsp;<span class="slabel watch">Watch</span></td></tr>
+    <tr><td><span class="swatch" style="background:var(--muted)"></span><strong>Grey</strong></td>
+      <td>No vote, too little data, or too weak to count</td>
+      <td class="dash"><span class="dot"></span> &nbsp;<span class="muted">16↘</span> &nbsp;<span class="stag off">LDR</span> &nbsp;<span class="slabel">data?</span> &nbsp;<span class="muted">—</span></td></tr>
+  </tbody>
+</table>
+<p class="muted" style="font-size:13.5px">The small <strong>dots</strong> in MACD, DMI · ADX and VWAP % are <em>votes</em>: each is that indicator's bullish
+  (green) or bearish (red) opinion. Grey means no vote (exactly level, or no data yet).</p>
+</div>
+
+<!-- ======================================================================================== -->
+<h2 id="rows">Row markers: where a stock is in its life cycle</h2>
+<div class="card scroll">
+<table class="doc">
+  <thead><tr><th>Row looks like</th><th>State</th><th>Means</th></tr></thead>
+  <tbody>
+    <tr><td><table class="dash" style="width:auto;background:transparent"><tr class="fresh"><td style="border:0;padding:4px 8px">&nbsp;</td><td style="border:0"><span class="sym">SYMBOL</span><span class="st new">NEW</span></td></tr></table></td>
+      <td><strong>New</strong></td><td>Started qualifying for a strategy in the last 10 minutes (green bar on the left edge).</td></tr>
+    <tr><td><table class="dash" style="width:auto;background:transparent"><tr><td style="border:0;padding:4px 8px">11</td><td style="border:0"><span class="sym">IFCI</span></td></tr></table></td>
+      <td><strong>Active</strong></td><td>Still qualifies. Only new and active rows get a rank number.</td></tr>
+    <tr><td><table class="dash" style="width:auto;background:transparent"><tr class="weakening"><td style="border:0;padding:4px 8px">&nbsp;</td><td style="border:0"><span class="sym">KIRLPNU</span><span class="st weakening">weakening</span></td></tr></table></td>
+      <td><strong>Weakening</strong></td><td>Stopped qualifying (orange bar on the left edge). It has 10 minutes to qualify again before it is removed.</td></tr>
+    <tr><td><table class="dash" style="width:auto;background:transparent"><tr class="removed"><td style="border:0;padding:4px 8px">&nbsp;</td><td style="border:0"><span class="sym">YESBANK</span><span class="st removed">removed</span></td></tr></table></td>
+      <td><strong>Removed</strong></td><td>Didn't requalify in time. Stays on screen, faded, for 30 minutes so you can see what dropped out.</td></tr>
+  </tbody>
+</table>
+<p class="muted" style="font-size:13.5px">A change only counts once it has held for 30 seconds, so a stock flickering across a threshold
+  doesn't flip back and forth. Weakening and removed rows always sort to the bottom. Every change is also listed under
+  <em>Candidate changes</em> and saved in the database.</p>
+</div>
+
+<!-- ======================================================================================== -->
+<h2>The columns, one by one</h2>
+
+<div class="card colcard" id="c-rank">
+  <div class="sample dash"><span class="lbl">Sample</span><div>3</div><div class="lbl">blank for weakening / removed rows</div></div>
+  <div><div class="label">Column</div><h3>#</h3>
+    <p>Rank by setup score among the live (new and active) candidates. Stocks whose score rests on too little data
+      (<span class="dash"><span class="slabel">data?</span></span>) rank after the rest.</p>
+    <p>Click any header to sort by that column; click <strong>#</strong> to get the rank order back.</p></div>
+</div>
+
+<div class="card colcard" id="c-symbol">
+  <div class="sample dash"><span class="lbl">Samples</span>
+    <div><span class="sym">BLS</span></div>
+    <div><span class="sym">KIRLPNU</span><span class="st weakening">weakening</span></div>
+    <div><span class="sym">XYZ</span><span class="tag">SM</span></div></div>
+  <div><div class="label">Column</div><h3>Symbol</h3>
+    <p>The NSE symbol. <strong>Click it</strong> for the chart and every strategy check with its value and pass/fail.</p>
+    <ul>
+      <li>A grey series tag means the stock isn't a normal EQ share: <em>SM</em> = SME platform (traded in lots), <em>BE / BZ</em> = trade-for-trade
+        (delivery only, <strong>no intraday</strong>), <em>ST / SZ</em> = SME trade-for-trade.</li>
+      <li>The NEW / weakening / removed badge is the life-cycle state (above).</li>
+    </ul></div>
+</div>
+
+<div class="card colcard" id="c-sector">
+  <div class="sample dash"><span class="lbl">Samples</span>
+    <div>Chemicals</div><div><span class="sector derived">Financial Se…</span> <span class="lbl">italic</span></div><div><span class="muted">—</span></div></div>
+  <div><div class="label">Column</div><h3>Sector</h3>
+    <p>The stock's sector, using NSE's 22 sector names.</p>
+    <ul>
+      <li><em>Italic</em> (CCAVENUE, BLSE): the sector was inferred from Dhan's industry data, because NSE's own list doesn't
+        classify that stock.</li>
+      <li><span class="dash"><span class="muted">—</span></span> (SBIFUNDS): no sector known, so <em>vs Sector</em> and <em>Sector RS</em> can't be worked out,
+        and the score loses those parts.</li>
+    </ul>
+    <p>Hover for the company name and Dhan's industry.</p></div>
+</div>
+
+<div class="card colcard" id="c-score">
+  <div class="sample dash"><span class="lbl">Samples</span>
+    <div><span class="sscore">82</span><span class="slabel strong">Strong</span></div>
+    <div><span class="sscore">69</span><span class="slabel good">Good</span></div>
+    <div><span class="sscore">54</span><span class="slabel watch">Watch</span></div>
+    <div><span class="sscore">46</span><span class="slabel">Low</span></div>
+    <div><span class="sscore">44</span><span class="denom">/65</span><span class="slabel">data?</span></div></div>
+  <div><div class="label">Column</div><h3>Setup score (0–100)</h3>
+    <p>A ranking score: how many of the things the screener looks for line up right now. It adds eight parts, each capped
+      so one extreme value can't carry the score:</p>
+    <div class="scroll"><table class="doc">
+      <thead><tr><th>Part</th><th>Points</th><th>Full points when…</th></tr></thead>
+      <tbody>
+        <tr><td>Day RVOL</td><td>20</td><td>4× normal volume (zero at 1×)</td></tr>
+        <tr><td>Stock vs sector</td><td>20</td><td>beating its sector by 2 percentage points (zero at 0)</td></tr>
+        <tr><td>Sector vs NIFTY</td><td>15</td><td>the sector beating NIFTY by 1 point</td></tr>
+        <tr><td>MACD</td><td>15</td><td>strong bullish state (weakening ½, early reversal 0.6, bearish 0)</td></tr>
+        <tr><td>VWAP</td><td>10</td><td>above VWAP (6 points) and VWAP rising 0.2% over 15 min (4 points)</td></tr>
+        <tr><td>ADX &amp; direction</td><td>10</td><td>ADX 35 and +DI 20 above −DI (0 if −DI is on top)</td></tr>
+        <tr><td>RSI</td><td>5</td><td>RSI between 55 and 70 (0 at 50 or below)</td></tr>
+        <tr><td>EMA alignment</td><td>5</td><td>EMA9 &gt; EMA20, EMA20 &gt; EMA50, price &gt; EMA20 and EMA20 rising</td></tr>
+      </tbody>
+    </table></div>
+    <p>Labels: <span class="dash"><span class="slabel strong">Strong</span></span> 80+ ·
+      <span class="dash"><span class="slabel good">Good</span></span> 65–79 ·
+      <span class="dash"><span class="slabel watch">Watch</span></span> 50–64 ·
+      <span class="dash"><span class="slabel">Low</span></span> under 50.</p>
+    <p><span class="dash"><span class="denom">/65</span></span> means only 65 of the 100 points could be scored because some data
+      is missing; the score is then the points ÷ 65 × 100. Under 70 scorable points the label becomes
+      <span class="dash"><span class="slabel">data?</span></span> and the row ranks after the others. Hover the score for each part's points.</p></div>
+</div>
+
+<div class="card colcard" id="c-strat">
+  <div class="sample dash"><span class="lbl">How a tag looks</span>
+    <div><span class="stag qualified">MOM</span> qualifies now</div>
+    <div><span class="stag weakening">BRK</span> fading</div>
+    <div><span class="stag removed">MOM</span> removed</div>
+    <div><span class="stag off">LDR</span> doesn't qualify</div></div>
+  <div><div class="label">Column</div><h3>Strategies</h3>
+    <p>Three separate <strong>long-side (buy)</strong> setups. A stock can qualify for more than one; it appears in the table if it
+      qualifies for at least one. Each needs <em>all</em> of its checks:</p>
+    <div class="scroll"><table class="doc">
+      <thead><tr><th>Tag</th><th>Strategy</th><th>Needs all of…</th></tr></thead>
+      <tbody>
+        <tr><td><span class="dash"><span class="stag qualified">MOM</span></span></td><td>Strong Momentum</td>
+          <td>Day RVOL &gt; 2.5× · sector beating NIFTY · stock beating its sector · MACD line and histogram above zero ·
+            price confirmed above VWAP · RSI &gt; 50 · ADX &gt; 20 with +DI &gt; −DI</td></tr>
+        <tr><td><span class="dash"><span class="stag qualified">BRK</span></span></td><td>Early Breakout</td>
+          <td>Day RVOL &gt; 2× · a fresh break (within 30 min) of the opening-range high, the previous-day high or a 1-hour
+            tight base · that 5-min candle's RVOL &gt; 2× · RSI &gt; 50 or rising · MACD improving · ADX rising</td></tr>
+        <tr><td><span class="dash"><span class="stag qualified">LDR</span></span></td><td>Sector Leaders</td>
+          <td>Sector beating NIFTY · stock beating its sector · in the top 10% of its sector · Day RVOL &gt; 2.5× ·
+            above VWAP · EMA9 above EMA20</td></tr>
+      </tbody>
+    </table></div>
+    <p>An orange outline means the stock qualified for that strategy earlier and now is weakening for it (BLS: BRK and LDR);
+      struck through means it was a candidate for it and has been removed. <strong>Hover a tag</strong> to see which check failed
+      (✗) or had no data (?).</p></div>
+</div>
+
+<div class="card colcard" id="c-price">
+  <div class="sample dash"><span class="lbl">Samples</span><div>290.20</div><div><span class="up">+3.46%</span> · <span class="down">-7.22%</span></div></div>
+  <div><div class="label">Columns</div><h3>LTP and Chg %</h3>
+    <p><strong>LTP</strong> is the last traded price. <strong>Chg %</strong> is the change from yesterday's close (green up, red down).</p></div>
+</div>
+
+<div class="card colcard" id="c-rvol">
+  <div class="sample dash"><span class="lbl">Samples</span>
+    <div><span class="rv-hot">5.75×</span> · <span class="rv-hot">9.85×</span></div>
+    <div>2.30× · 1.69×</div>
+    <div><span class="muted">1.20×</span> · 0.80×</div></div>
+  <div><div class="label">Column</div><h3>RVOL day · 5m (relative volume)</h3>
+    <p>How unusual today's trading volume is, as two numbers:</p>
+    <ul>
+      <li><strong>Day RVOL</strong> (first): today's volume so far ÷ the 20-day average <em>up to the same time of day</em>.
+        5.75× means 5.75 times the usual volume by now.</li>
+      <li><strong>5-min RVOL</strong> (second): the last completed 5-min candle ÷ the average of that <em>same time slot</em> (for example
+        10:15–10:20) over 20 days, so the busy opening isn't compared with a quiet lunch hour.</li>
+    </ul>
+    <p><span class="dash"><span class="rv-hot">Orange bold</span></span> = unusually high (day ≥ 2.5×, 5-min ≥ 2×). Grey = day RVOL under 1.5×,
+      i.e. ordinary volume.</p>
+    <p>High RVOL says <em>something is happening</em>, not which way: PREMIERENE had 19.76× · 60.21× on a −7% day.
+      It needs 10 past sessions of history; until then it shows “—”.</p></div>
+</div>
+
+<div class="card colcard" id="c-vs">
+  <div class="sample dash"><span class="lbl">Samples</span>
+    <div><span class="up">+4.25</span><span class="pct">P96</span></div><div><span class="down">-6.79</span><span class="pct">P0</span></div></div>
+  <div><div class="label">Column</div><h3>vs Sector</h3>
+    <p>The stock's % change today <em>minus</em> its sector's % change, in percentage points. +4.25 = beating its sector by 4.25 points.</p>
+    <p><strong>P96</strong> is its percentile among its sector peers today: better than 96% of them. P0 (PREMIERENE) is the worst in its sector.
+      Sector Leaders needs P90 or better. Hover for the 5/15/30/60-minute versions.</p></div>
+</div>
+
+<div class="card colcard" id="c-srs">
+  <div class="sample dash"><span class="lbl">Samples</span><div><span class="up">+1.08</span></div><div><span class="down">-0.70</span></div></div>
+  <div><div class="label">Column</div><h3>Sector RS (relative strength)</h3>
+    <p>The sector's % change today <em>minus</em> NIFTY 50's. Positive = the whole sector is beating the market
+      (Information +1.08); negative = lagging it (Capital Goods −0.70).</p>
+    <p>A sector is measured by its NSE sector index where one exists, otherwise by the median of its liquid stocks.
+      MOM and LDR need it above zero.</p></div>
+</div>
+
+<div class="card colcard" id="c-macd">
+  <div class="sample dash"><span class="lbl">Samples</span>
+    <div><span class="dot bull"></span><span class="up">+0.84</span><span class="state up">▲</span></div>
+    <div><span class="dot bull"></span><span class="up">+0.21</span><span class="state muted">↑</span></div>
+    <div><span class="dot bull"></span><span class="up">+0.04</span><span class="state up">↗</span></div>
+    <div><span class="dot bear"></span><span class="down">-0.68</span><span class="state down">↓</span></div>
+    <div><span class="dot bull"></span><span class="up">+0.52</span><span class="state muted">↑</span><span class="tag bo-up">× ↑</span></div></div>
+  <div><div class="label">Column</div><h3>MACD (12, 26, 9 on 5-min candles)</h3>
+    <p>A momentum indicator built from two moving averages of the price.</p>
+    <ul>
+      <li><strong>Dot</strong>: the MACD line above its signal line (green vote) or below (red vote).</li>
+      <li><strong>Number</strong>: the <em>histogram</em>, the gap between the line and its signal. Above zero = momentum building.</li>
+      <li><strong>Arrow</strong>: the momentum state, below.</li>
+      <li><span class="dash"><span class="tag bo-up">× ↑</span> / <span class="tag bo-down">× ↓</span></span>: a fresh crossover of the line and
+        its signal in the last 3 candles.</li>
+    </ul>
+    <div class="scroll"><table class="doc">
+      <thead><tr><th>Arrow</th><th>State</th><th>Means</th></tr></thead>
+      <tbody>
+        <tr><td class="dash"><span class="state up">▲</span></td><td>Strong bullish</td><td>Line above zero and the histogram growing</td></tr>
+        <tr><td class="dash"><span class="state muted">↑</span></td><td>Bullish, fading</td><td>Line above zero but the histogram shrinking</td></tr>
+        <tr><td class="dash"><span class="state up">↗</span></td><td>Early reversal</td><td>Line still below zero but turning up (above its signal)</td></tr>
+        <tr><td class="dash"><span class="state down">↓</span></td><td>Bearish</td><td>Histogram below zero</td></tr>
+      </tbody>
+    </table></div>
+    <p>Hover for the line, the signal and the same state on 15-minute candles (the bigger picture).</p></div>
+</div>
+
+<div class="card colcard" id="c-rsi">
+  <div class="sample dash"><span class="lbl">Samples</span><div>59↗</div><div><span class="rsi-ob">78↗</span></div><div>46↘</div></div>
+  <div><div class="label">Column</div><h3>RSI (14)</h3>
+    <p>Momentum on a 0–100 scale. Above 50 leans bullish; <strong>55–70</strong> is the preferred zone.</p>
+    <p><span class="dash"><span class="rsi-ob">Orange</span></span> = above 70 (stretched: it has already run a lot; not an automatic no) or 30 and
+      below (deeply weak). ↗/↘ is the change over the last 3 candles. RSI is not a vote; it feeds the score (5 points) and the
+      MOM and BRK checks.</p></div>
+</div>
+
+<div class="card colcard" id="c-dmi">
+  <div class="sample dash"><span class="lbl">Samples</span>
+    <div><span class="dot bull"></span>39/11 · 31↗</div>
+    <div><span class="dot bear"></span>28/33 · 26↗</div>
+    <div><span class="dot bull"></span>24/18 · <span class="muted">16↘</span></div></div>
+  <div><div class="label">Column</div><h3>DMI · ADX (14)</h3>
+    <p>Shown as <strong>+DI / −DI · ADX</strong>.</p>
+    <ul>
+      <li><strong>+DI and −DI</strong>: how strong the up-moves and the down-moves are. Green dot = +DI on top (buyers dominate),
+        red = −DI on top (TATACAP 28/33).</li>
+      <li><strong>ADX</strong>: how strong the trend is, <em>whichever way it goes</em>. Under 20 it is shown grey: choppy, no real trend
+        (RELIGARE 16). 20–25 = a developing trend, above 25 = a stronger one.</li>
+      <li>↗/↘: whether ADX is rising or falling.</li>
+    </ul></div>
+</div>
+
+<div class="card colcard" id="c-vwap">
+  <div class="sample dash"><span class="lbl">Samples</span>
+    <div><span class="dot bull"></span><span class="up">+2.27</span><span class="tag bo-up">reclaim</span></div>
+    <div><span class="dot bull"></span><span class="up">+0.24</span><span class="state muted">↗</span><span class="tag bo-up">reclaim</span></div>
+    <div><span class="dot bear"></span><span class="down">-0.09</span><span class="tag bo-down">lost</span></div>
+    <div><span class="dot"></span>0.00<span class="tag bo-down">lost</span></div></div>
+  <div><div class="label">Column</div><h3>VWAP %</h3>
+    <p>How far the price is above or below today's <strong>volume-weighted average price</strong>, the day's “fair price” by traded volume.
+      Many intraday traders treat staying above VWAP as buyers being in control.</p>
+    <ul>
+      <li><strong>Dot</strong>: price above VWAP (green vote) or below (red); grey when exactly on it.</li>
+      <li><strong>Small arrow</strong>: the direction VWAP itself has moved over the last 15 minutes.</li>
+      <li><span class="dash"><span class="tag bo-up">reclaim</span></span> / <span class="dash"><span class="tag bo-down">lost</span></span>: the last time price crossed
+        VWAP by more than 0.1% and held there for 60 seconds, back above (reclaim) or below (lost). Hover for the time.
+        NAZARA's “0.00 lost” = sitting right on VWAP after losing it.</li>
+    </ul></div>
+</div>
+
+<div class="card colcard" id="c-ema">
+  <div class="sample dash"><span class="lbl">Samples</span>
+    <div><span class="dot bull"></span><span class="dot bull"></span><span class="dot bull"></span><span class="dot bull"></span><span class="tag bo-up">↑</span></div>
+    <div><span class="dot bear"></span><span class="dot bull"></span><span class="dot bull"></span><span class="dot bull"></span></div>
+    <div><span class="dot bull"></span><span class="dot bull"></span><span class="dot bull"></span><span class="dot bull"></span><span class="tag bo-up">↑</span><span class="tag bo-up">9×20 ↑</span></div>
+    <div><span class="dot bull"></span><span class="dot bull"></span><span class="dot bull"></span><span class="dot"></span><span class="tag bo-down">9×20 ↓</span></div></div>
+  <div><div class="label">Column</div><h3>EMA 5m</h3>
+    <p>Four dots, left to right: the <strong>9, 20, 50 and 200-period</strong> exponential moving averages of the 5-minute closes.</p>
+    <ul>
+      <li>Each dot is green if the price is above that average, red if below, grey if there isn't enough history yet
+        (the 200 needs 200 candles). YESBANK's first dot is red: price has dipped under the fastest average while staying
+        above the slower ones.</li>
+      <li><span class="dash"><span class="tag bo-up">↑</span></span> = a clean uptrend, price &gt; EMA9 &gt; EMA20 &gt; EMA50 &gt; EMA200 (red <span class="dash"><span class="tag bo-down">↓</span></span> the reverse).
+        This stack is one of the directional votes.</li>
+      <li><span class="dash"><span class="tag bo-up">9×20 ↑</span></span> / <span class="dash"><span class="tag bo-down">↓</span></span>: EMA9 crossed EMA20 in the last 3 candles, a
+        short-term turn up (KIRLPNU) or down (SBIFUNDS).</li>
+    </ul></div>
+</div>
+
+<div class="card colcard" id="c-break">
+  <div class="sample dash"><span class="lbl">Samples</span>
+    <div><span class="tag bo-up">ORH 10:55</span></div><div><span class="tag bo-up">PDH 11:20</span></div><div><span class="muted">—</span></div><div>15:06 <span class="lbl">(Since)</span></div></div>
+  <div><div class="label">Columns</div><h3>Break and Since</h3>
+    <p><strong>Break</strong>: a level the price has closed above on a 5-minute candle. <em>ORH 10:55</em> = it broke the
+      opening-range high (the first 15 minutes' high) on the 10:55 candle; <em>PDH</em> = the previous day's high; <em>Base</em> = the top
+      of a tight 1-hour consolidation. “—” = no fresh break, which is why <span class="dash"><span class="stag off">BRK</span></span> is grey on most rows.</p>
+    <p><strong>Since</strong>: the time the stock first qualified for a strategy today. Hover for its entry price and score, peak score and
+      why it stopped qualifying.</p></div>
+</div>
+
+<!-- ======================================================================================== -->
+<h2 id="example">One row, read end to end</h2>
+<div class="card">
+  <div class="scroll" style="margin-bottom:10px">
+  <table class="dash">
+    <thead><tr><th>#</th><th>Symbol</th><th>Sector</th><th>Setup score</th><th>Strategies</th><th>LTP</th><th>Chg %</th>
+      <th>RVOL day · 5m</th><th>vs Sector</th><th>Sector RS</th><th>MACD</th><th>RSI</th><th>DMI · ADX</th><th>VWAP %</th>
+      <th>EMA 5m</th><th>Break</th><th>Since</th></tr></thead>
+    <tbody><tr>
+      <td>3</td><td><span class="sym">BLS</span></td><td>Consumer …</td>
+      <td><span class="sscore">80</span><span class="slabel strong">Strong</span></td>
+      <td><span class="stag qualified">MOM</span><span class="stag weakening">BRK</span><span class="stag weakening">LDR</span></td>
+      <td>290.20</td><td><span class="up">+3.46%</span></td>
+      <td><span class="rv-hot">5.75×</span> · <span class="rv-hot">9.85×</span></td>
+      <td><span class="up">+3.02</span><span class="pct">P90</span></td><td><span class="up">+0.17</span></td>
+      <td><span class="dot bull"></span><span class="up">+0.84</span><span class="state up">▲</span></td>
+      <td><span class="rsi-ob">78↗</span></td><td><span class="dot bull"></span>39/11 · 31↗</td>
+      <td><span class="dot bull"></span><span class="up">+2.27</span><span class="tag bo-up">reclaim</span></td>
+      <td><span class="dot bull"></span><span class="dot bull"></span><span class="dot bull"></span><span class="dot bull"></span><span class="tag bo-up">↑</span></td>
+      <td><span class="muted">—</span></td><td>15:06</td>
+    </tr></tbody>
+  </table>
+  </div>
+  <ul>
+    <li><strong>Rank and score:</strong> #3 by score, 80, <em>Strong</em>.</li>
+    <li><strong>Strategies:</strong> qualifies for Momentum. Breakout and Leaders were true earlier but are fading (orange outlines).</li>
+    <li><strong>Price and volume:</strong> up 3.46%, on 5.75× its usual volume by this time of day and 9.85× in the last 5 minutes.</li>
+    <li><strong>Versus others:</strong> beating its sector by 3 points and better than 90% of its sector peers. The sector is slightly
+      ahead of NIFTY (+0.17).</li>
+    <li><strong>Indicators:</strong> strong MACD momentum (▲), but RSI 78 is stretched (orange). A strong trend: ADX 31 with
+      +DI 39 well above −DI 11. 2.27% above VWAP after a reclaim, and all four EMAs stacked up.</li>
+    <li><strong>Since:</strong> first qualified at 15:06.</li>
+  </ul>
+  <p>The orange RSI and the fading BRK/LDR tags are the table's reasons for caution on an otherwise strong row.</p>
+</div>
+
+<div class="note">A high score means <em>many indicators agree right now</em>, not that the price will go up. The thresholds are starting
+  rules from the spec, not tested ones: the <a href="/backtests">Backtests</a> page (and <code>backtest.py</code>) is where
+  you can check whether a setup has actually paid off on past data.</div>
+
+<p class="muted" style="font-size:13px;margin-top:24px">Thresholds as of December 2026, from <code>config.py</code> (<code>STRATEGIES</code>,
+  <code>SCORE_WEIGHTS</code>, <code>SCORE_BOUNDS</code>, <code>SCORE_LABELS</code>, <code>CANDIDATE_*</code>). If you change them in <a href="/settings">Settings</a>,
+  the dashboard's <em>How to read this</em> panel (below the tables) shows the new values; this page doesn't.</p>
+
+</main>
+</body>
+</html>
