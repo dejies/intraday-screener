@@ -54,14 +54,17 @@ SRC_UNMAPPED = "unmapped"
 # --------------------------------------------------------------------------- #
 # Downloads
 # --------------------------------------------------------------------------- #
-def download_sources(dest: Path, max_age_days: float | dict = 1, force: bool = False) -> dict[str, Path]:
+def download_sources(dest: Path, max_age_days: float | dict = 1, force: bool = False,
+                     sources: dict[str, tuple[str, str]] | None = None) -> dict[str, Path]:
     """Download the NSE files into `dest` (skipping fresh copies) and record them in sources.json.
-    `max_age_days` may be a {source name: days} dict (missing names: 1 day); 0 = always download."""
+    `max_age_days` may be a {source name: days} dict (missing names: 1 day); 0 = always download.
+    `sources`: {name: (url, file name)}, default SOURCES (the stock-list build); the signal scanner passes its
+    NSE index constituent files."""
     dest.mkdir(parents=True, exist_ok=True)
     manifest_path = dest / "sources.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
     out = {}
-    for name, (url, fname) in SOURCES.items():
+    for name, (url, fname) in (SOURCES if sources is None else sources).items():
         path = dest / fname
         age = max_age_days.get(name, 1) if isinstance(max_age_days, dict) else max_age_days
         fresh = path.exists() and (datetime.now().timestamp() - path.stat().st_mtime) < age * 86400

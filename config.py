@@ -230,6 +230,69 @@ WATCH_COOLDOWN_MIN = 15         # at most one signal of a kind per stock in this
 WATCH_OUTCOME_MINUTES = 10      # a hit = price cleared the level by BREAKOUT_BUFFER_PCT within this
 WATCH_UNTIL = "15:10"           # no new signals after this (IST)
 
+# --- Intraday signal scanner (screener/signal_scanner/): a plugin, OFF until you switch it on ---------------
+# Candlestick pattern + RVOL + MACD + RSI + ADX/DI + VWAP + EMA + relative strength (vs NIFTY 50 and the stock's
+# sector) on completed candles of the chosen timeframes, for the stocks of the chosen NSE indices under a maximum
+# price. It only reads what the screener already has (the live feed, the screener's rows, the database): no new
+# subscriptions, and no Dhan requests unless SIGNAL_SCANNER_FETCH_HISTORY is on. Switched on / off, started,
+# stopped and restarted from the dashboard (the 📡 Signals control) while the app runs. Every value below can be
+# changed in Settings → Signal scanner without restarting the app; a change of the universe, the timeframes or
+# the history fetch restarts only the scanner. The rules are documented in docs/intraday-signal-scanner.md.
+SIGNAL_SCANNER_ENABLED = False
+SIGNAL_SCANNER_UNIVERSE = ("NIFTY 500", "NIFTY MIDCAP 150", "NIFTY SMALLCAP 250")   # NSE index constituent files
+SIGNAL_SCANNER_MAX_PRICE = 1000.0          # only stocks below this price (Rs); 0 = no limit
+SIGNAL_SCANNER_TIMEFRAMES = (60,)          # candle sizes scanned (minutes): 5, 15, 30, 60; 60 = 09:15, 10:15, ...
+SIGNAL_SCANNER_PATTERNS = (
+    "Bullish Engulfing", "Hammer", "Morning Star", "Three White Soldiers", "Piercing Line", "Bullish Marubozu",
+    "Tweezer Bottom", "Bearish Engulfing", "Shooting Star", "Evening Star", "Three Black Crows", "Dark Cloud Cover",
+    "Bearish Marubozu", "Tweezer Top", "Inside Bar", "Doji")
+SIGNAL_SCANNER_PATTERN_LOOKBACK = 1        # the pattern must end on one of the last N completed candles
+SIGNAL_SCANNER_PATTERN_TREND = True        # reversal patterns need the opposite move before them
+SIGNAL_SCANNER_PATTERN_TOLERANCES = {
+    "doji_body": 0.10,        # Doji: body at most 10 % of the candle's range
+    "small_body": 0.30,       # a "small" body (star): at most 30 % of its range ...
+    "star_body": 0.50,        # ... and at most half the body of the candle before it
+    "long_body": 1.00,        # a "long" body: at least 1.0 x the average body of the previous avg_bars candles ...
+    "long_body_range": 0.60,  # ... and at least 60 % of its own range
+    "shadow_ratio": 2.0,      # Hammer / Shooting Star: the long shadow at least 2 x the body
+    "opposite_shadow": 0.15,  # ... and the other shadow at most 15 % of the range
+    "marubozu_shadow": 0.05,  # Marubozu: each shadow at most 5 % of the range
+    "soldier_body": 0.50,     # Three soldiers / crows: each body at least 50 % of its range ...
+    "soldier_shadow": 0.30,   # ... and the closing-side shadow at most 30 % of the range
+    "tweezer_pct": 0.10,      # Tweezers: the two lows (highs) within 0.10 % of the price
+    "trend_bars": 5,          # the move before a reversal pattern: close vs the close this many candles earlier
+    "avg_bars": 10,           # candles averaged for "long body"
+    "inside_confirm_bars": 2, # an inside bar's breakout counts when a close clears the mother candle within N candles
+}
+SIGNAL_SCANNER_RVOL_MIN = 2.5              # RVOL at least this
+SIGNAL_SCANNER_RVOL_MODE = "candle"        # candle = the pattern candle vs the same candle of the last 20 sessions;
+                                           # day = today's volume so far vs the same time of day
+SIGNAL_SCANNER_MACD_MODE = "signal"        # signal = MACD above (below) its signal line; fresh_cross = crossed in the
+                                           # last SIGNAL_SCANNER_MACD_CROSS_BARS candles; signal_and_zero = also above (below) 0
+SIGNAL_SCANNER_MACD_CROSS_BARS = 3
+SIGNAL_SCANNER_RSI_LEVEL = 50.0            # bullish above, bearish below
+SIGNAL_SCANNER_RSI_OVERBOUGHT = 70.0       # bullish preferred 50-70, bearish preferred 30-50 (full points);
+SIGNAL_SCANNER_RSI_OVERSOLD = 30.0         # beyond them the condition still passes, with partial points
+SIGNAL_SCANNER_ADX_MIN = 20.0              # trend strength needed (plus +DI > -DI bullish, -DI > +DI bearish)
+SIGNAL_SCANNER_ADX_STRONG = 25.0           # strong trend: full points (between the two: partial points)
+SIGNAL_SCANNER_VWAP_REQUIRED = True        # price above (below) VWAP is mandatory
+SIGNAL_SCANNER_VWAP_BUFFER_PCT = 0.0       # ... by at least this %
+SIGNAL_SCANNER_EMA_MODE = "optional"       # optional = EMA 9 > 20 > 50 adds points; mandatory = also required
+SIGNAL_SCANNER_EMA_REQUIRE_200 = False     # the alignment also needs EMA 50 above (below) EMA 200
+SIGNAL_SCANNER_RS_PERIOD = "day"           # RS used by the rules: 60m, day (from the previous close), 5d, or all three
+SIGNAL_SCANNER_RS_NIFTY_MIN = 0.0          # RS vs NIFTY 50 above this (bearish: below minus this), percentage points
+SIGNAL_SCANNER_RS_SECTOR_MIN = 0.0         # RS vs the sector above this
+SIGNAL_SCANNER_RS_SECTOR_REQUIRED = True   # off: RS vs sector only adds points (stocks without a sector can qualify)
+SIGNAL_SCANNER_WEIGHTS = {"pattern": 15, "rvol": 15, "macd": 10, "rsi": 10, "adx": 10, "vwap": 10, "ema": 10,
+                          "rs_nifty": 10, "rs_sector": 10}   # score = points earned / sum of weights x 100
+SIGNAL_SCANNER_PARTIAL_CREDIT = 0.5        # share of a condition's points when it passes outside its preferred range
+SIGNAL_SCANNER_STRONG_SCORE = 80           # score bands: Strong from here, Moderate from the next, Weak below
+SIGNAL_SCANNER_MODERATE_SCORE = 65
+SIGNAL_SCANNER_MIN_SCORE = 0               # hide signals and setups scoring below this
+SIGNAL_SCANNER_REFRESH_SECONDS = 5         # price, VWAP and RS (they move between candle closes) re-checked this often
+SIGNAL_SCANNER_FETCH_HISTORY = False       # True: fill missing candle history from Dhan once per stock, on the
+                                           # background share of the request budget (as the nightly backfill)
+
 # --- Bar RVOL spike alerts (method from the reference intraday_scanner project) ---
 # Bar RVOL = volume of the latest *completed* candle / mean volume of the 20 completed
 # candles before it. Computed on its own 1-minute candles (one extra API call per stock
