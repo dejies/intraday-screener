@@ -287,7 +287,10 @@
     "RS 30m": (t) => hz(t.rs, "30m"), "RS 60m": (t) => hz(t.rs, "60m"), "RS day": (t) => hz(t.rs, "day"),
     "Stocks ▲/▼": (t) => (t.adv || 0) - (t.dec || 0), "Measured by": (t) => t.benchmark,
   };
-  const TEXT_SORT = new Set(["Symbol", "Sector", "Bias", "Since", "Measured by"]);
+  // Entry, stop-loss, targets ... (risk.js) after the tables' Chg % column, once the module has been switched on
+  const withLevels = (cols) => (window.RiskLevels ? window.RiskLevels.with(cols) : cols);
+  Object.assign(SORTERS, window.RiskLevels ? window.RiskLevels.sorters : {});
+  const TEXT_SORT = new Set(["Symbol", "Sector", "Bias", "Since", "Measured by", "SL method", "Target method"]);
   function sortRows(id, rows) {
     const s = SORT[id], f = s && SORTERS[s.col];
     if (!f) return rows;
@@ -887,7 +890,7 @@
       || (b.setup_score ?? -1) - (a.setup_score ?? -1));
     let n = 0;
     rows.forEach((r) => { r._rank = STATE_ORDER[lifeOf(r).state] >= 2 ? "" : ++n; });
-    renderTable($("candTable"), rows, CAND_COLS, s.ready ? (TAB === "all" ? "No stock qualifies for any strategy right now." : `No stock qualifies for ${esc(META[key].name)} right now.`) : "Loading…",
+    renderTable($("candTable"), rows, withLevels(CAND_COLS), s.ready ? (TAB === "all" ? "No stock qualifies for any strategy right now." : `No stock qualifies for ${esc(META[key].name)} right now.`) : "Loading…",
       (r) => { const c = lifeOf(r); return c ? (c.state === "new" ? "fresh" : c.state) : ""; });
     const ev = s.candidate_events || [];
     $("candLogCount").textContent = ev.length ? `(${ev.length})` : "";
@@ -1249,8 +1252,8 @@
     $("fInfo").textContent = chgError ? `Chg %: ${chgError}` : filtersOn() ? `filters on: they apply to the candidate and vote tables${bandText}` : "";
     $("fInfo").className = chgError ? "down" : "muted";
     maybeRefreshSearch();
-    renderTable($("bullTable"), bull, COLS, s.ready ? (filtersOn() ? "No bullish stock matches the filters." : "No stock meets the bullish rules right now.") : "Loading…");
-    renderTable($("bearTable"), bear, COLS, s.ready ? (filtersOn() ? "No bearish stock matches the filters." : "No stock meets the bearish rules right now.") : "Loading…");
+    renderTable($("bullTable"), bull, withLevels(COLS), s.ready ? (filtersOn() ? "No bullish stock matches the filters." : "No stock meets the bullish rules right now.") : "Loading…");
+    renderTable($("bearTable"), bear, withLevels(COLS), s.ready ? (filtersOn() ? "No bearish stock matches the filters." : "No stock meets the bearish rules right now.") : "Loading…");
     renderTable($("neutralTable"), neu, NEUTRAL_COLS, "None.");
     renderScan(s);
     if (!legendDone && s.config) { renderLegend(s.config); legendDone = true; }
@@ -1262,6 +1265,7 @@
     $("errorList").innerHTML = s.errors.map((e) => `<li>${esc(e.time)} ${esc(e.message)}${e.count > 1 ? ` ×${e.count}` : ""}</li>`).join("");
   }
   const rerender = () => { if (lastState) renderAll(lastState); };
+  window.addEventListener("risk-change", rerender);
   // An update changes the page files while this page stays open (the app window reconnects by itself): offer a reload,
   // so it doesn't go on running the old scripts. Not automatic: after a reload, sound needs a click again.
   let pageVersion = null;

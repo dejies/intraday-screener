@@ -26,7 +26,8 @@ GATES = {
 }
 GROUPS = ["Universe and session", "Strategies", "Setup score", "Hard filters and votes", "Indicators and timeframes",
           "Candidates", "Alerts", "Refresh intervals", "Access token", "Dashboard", "World news", "Breakout watch",
-          "Announcements", "Stock list", "Dhan request limits and history backfill", "Signal scanner"]
+          "Announcements", "Stock list", "Dhan request limits and history backfill", "Signal scanner",
+          "Stop-loss and target levels"]
 
 
 def F(key, label, type_, group, **kw) -> dict:
@@ -283,6 +284,7 @@ def _fields() -> list[dict]:
           help="on trading days, until 09:00; ~3,200 stocks take ~15-20 min when nothing is stored yet"),
     ]
     f += _signal_scanner_fields(GROUPS[15])
+    f += _risk_fields(GROUPS[16])
     for x in f:
         x.setdefault("restart", False)
     return f
@@ -351,6 +353,47 @@ def _signal_scanner_fields(g: str) -> list[dict]:
         F("SIGNAL_SCANNER_FETCH_HISTORY", "Fill missing candle history from Dhan (once per stock)", "bool", g,
           help="off = no Dhan requests at all; on = background share of the request budget, like the nightly backfill"),
     ]
+    return f
+
+
+def _risk_fields(g: str) -> list[dict]:
+    """Settings → Stop-loss and target levels (screener/risk_management/): all apply while the app runs."""
+    from .risk_management.config import RRR_CHOICES, STOP_METHODS, TARGET_METHODS
+    f = [
+        F("RISK_ENABLED", "Automatic stop-loss / target identification ON", "bool", g,
+          help="also the switch above the stock tables; suggestions only, it never places an order"),
+        F("RISK_STOP_METHOD", "Stop-loss method", "choice", g, options=["auto", *STOP_METHODS]),
+        F("RISK_TARGET_METHOD", "Target method", "choice", g, options=["auto", *TARGET_METHODS]),
+        F("RISK_RRR", "Risk-Reward method: target at 1 :", "choice", g, options=list(RRR_CHOICES)),
+        F("RISK_MIN_RRR", "Minimum risk : reward 1 :", "float", g, min=0.5, max=10, help="below it a setup is INVALID"),
+        F("RISK_TIMEFRAME", "Candle size measured (min)", "choice", g, options=[5, 15]),
+        F("RISK_BUFFER_MODE", "Room beyond a level measured in", "choice", g, options=["atr", "percent"]),
+        F("RISK_BUFFER_ATR", "… × ATR", "float", g, min=0, max=3),
+        F("RISK_BUFFER_PCT", "… % of the price", "float", g, min=0, max=5),
+        F("RISK_SWING_LEFT", "Swing: candles before it", "int", g, min=1, max=20),
+        F("RISK_SWING_RIGHT", "Swing: candles after it (confirmation)", "int", g, min=1, max=20),
+        F("RISK_SWING_MIN_ATR", "Swing: move on both sides at least (× ATR)", "float", g, min=0, max=10),
+        F("RISK_VWAP_MAX_ATR", "VWAP stop: VWAP at most this far (× ATR)", "float", g, min=0.5, max=10),
+        F("RISK_EMA_PERIODS", "EMA stop: periods", "multi", g, options=[9, 20, 50], min_items=1),
+        F("RISK_ATR_PERIOD", "ATR period (candles)", "int", g, min=2, max=100),
+        F("RISK_ATR_MULT", "ATR stop: × ATR", "float", g, min=0.5, max=4),
+        F("RISK_BREAKOUT_BARS", "Breakout candle: closes beyond the last (candles)", "int", g, min=3, max=60),
+        F("RISK_BREAKOUT_MAX_AGE", "Breakout candle or pattern at most (candles) old", "int", g, min=1, max=60),
+        F("RISK_MIN_SL_ATR", "Stop at least this far (× ATR)", "float", g, min=0, max=5),
+        F("RISK_MAX_SL_PCT", "Stop at most this far (% of the price)", "float", g, min=0.1, max=20),
+        F("RISK_MIN_TARGET_ATR", "Target at least this far (× ATR)", "float", g, min=0, max=10),
+        F("RISK_MAX_TARGET_ATR", "Target at most this far (× ATR)", "float", g, min=1, max=100),
+        F("RISK_MAJOR_LEVEL", "Support / resistance is major from (0-1)", "float", g, min=0.1, max=1,
+          help="a major level may not stand between the entry and the target"),
+        F("RISK_MAX_STALE_CANDLES", "Candles may be late by (candles)", "int", g, min=0, max=12),
+        F("RISK_NET_COSTS", "Also show the RRR after brokerage, taxes and slippage", "bool", g,
+          help="the approximate costs of config.py BACKTEST; for information, the minimum applies to the plain RRR"),
+        F("RISK_TRAIL_STOP", "Entered trades: let the stop follow the price", "bool", g,
+          help="off = frozen; on = it may move closer, never further away"),
+        F("RISK_REFRESH_SECONDS", "Re-check every (s)", "float", g, min=1, max=300),
+    ]
+    f += [F(f"RISK_STOP_WEIGHTS.{k}", f"Automatic, stop weight: {n}", "int", g, min=0, max=100) for k, n in STOP_METHODS.items()]
+    f += [F(f"RISK_TARGET_WEIGHTS.{k}", f"Automatic, target weight: {n}", "int", g, min=0, max=100) for k, n in TARGET_METHODS.items()]
     return f
 
 
@@ -529,6 +572,11 @@ def cross_checks(cfg) -> dict[str, str]:
         errs["SIGNAL_SCANNER_RSI_LEVEL"] = "must be between the oversold and the overbought levels"
     if sum((getattr(cfg, "SIGNAL_SCANNER_WEIGHTS", {}) or {}).values()) <= 0:
         errs["SIGNAL_SCANNER_WEIGHTS.pattern"] = "at least one weight must be above 0"
+    for k, first in (("RISK_STOP_WEIGHTS", "swing"), ("RISK_TARGET_WEIGHTS", "support_resistance")):
+        if hasattr(cfg, k) and sum((getattr(cfg, k) or {}).values()) <= 0:
+            errs[f"{k}.{first}"] = "at least one weight must be above 0"
+    if getattr(cfg, "RISK_MIN_TARGET_ATR", 1) >= getattr(cfg, "RISK_MAX_TARGET_ATR", 12):
+        errs["RISK_MAX_TARGET_ATR"] = "must be above the minimum distance"
     r = cfg.ALERT_RULES.get("rvol_cross", {})
     if r.get("rearm_below", 0) >= r.get("threshold", 1):
         errs["ALERT_RULES.rvol_cross.rearm_below"] = "must be below the threshold"
@@ -588,7 +636,8 @@ def apply(cfg, changes: dict, defaults: dict, reset: list[str] | None = None) ->
               "REQUEST_BACKGROUND_FRACTION", "DAILY_PREFETCH_START", "SIGNAL_SCANNER_MODERATE_SCORE",
               "SIGNAL_SCANNER_STRONG_SCORE", "SIGNAL_SCANNER_ADX_MIN", "SIGNAL_SCANNER_ADX_STRONG",
               "SIGNAL_SCANNER_RSI_OVERSOLD", "SIGNAL_SCANNER_RSI_LEVEL", "SIGNAL_SCANNER_RSI_OVERBOUGHT",
-              "SIGNAL_SCANNER_WEIGHTS"):
+              "SIGNAL_SCANNER_WEIGHTS", "RISK_STOP_WEIGHTS", "RISK_TARGET_WEIGHTS", "RISK_MIN_TARGET_ATR",
+              "RISK_MAX_TARGET_ATR"):
         if hasattr(cfg, k):
             setattr(trial, k, copy.deepcopy(getattr(cfg, k)))
     for key, v in plan.items():

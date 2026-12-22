@@ -573,3 +573,21 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .chart .pl line { stroke: var(--pl); stroke-width: 1.6; } .chart .pl-entry line { stroke-dasharray: 5 3; }
 .chart .pl rect { fill: var(--pl); } .chart .pl text.pl-tag { fill: var(--panel); font-weight: 700; font-size: 11px; }
 .chart .pl text.pl-name { fill: var(--pl); font-weight: 700; font-size: 11.5px; paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
+
+/* ---- Stop-loss & target levels: the section above the tables and its columns (risk.js) ---- */
+.rk-head { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
+.rk-main { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; } .rk-main input { width: 17px; height: 17px; }
+.rk-state { font-size: 12.5px; }
+#riskConfig { margin-top: 8px; font-size: 13px; } #riskConfig summary { font-size: 13px; }
+.rk-row { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; margin-top: 8px; } .rk-row > b { min-width: 5.5em; }
+.rk-row span { display: inline-flex; flex-wrap: wrap; gap: 6px 14px; } .rk-row label { display: inline-flex; gap: 5px; align-items: center; }
+.rk-row select, .rk-row input[type=number] { font: inherit; padding: 3px 6px; border: 1px solid var(--border); border-radius: 7px; background: var(--panel); color: var(--text); }
+.rk-row input[type=number] { width: 5em; }
+.rk-row a { color: var(--accent); }
+.rk-hint { margin: 8px 0 0; color: var(--warn); } .rk-hint:empty { display: none; } .rk-note { margin: 8px 0 0; }
+.rk-old { opacity: .5; font-style: italic; }
+.rk-st { padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--chip); color: var(--muted); }
+.rk-st.valid { background: var(--bull-bg); color: var(--bull); } .rk-st.invalid { background: var(--bear-bg); color: var(--bear); }
+.rk-st.entered { background: var(--accent); color: var(--panel); }
+.rk-btn { padding: 0 6px; font-size: 12px; line-height: 1.5; border-radius: 6px; }
+.rk-conf { font-size: 11px; color: var(--muted); } .rk-conf.high, .rk-conf.good { color: var(--bull); } .rk-conf.low { color: var(--bear); }
