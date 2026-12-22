@@ -998,11 +998,15 @@
     return `
       <div class="ivbtns" role="group" aria-label="Candle size">${[1, 5, 15].map((m) => `<button data-iv="${m}" aria-pressed="${m === DETAIL.interval}">${m}m</button>`).join("")}</div>
       <span class="muted" id="chartNote"></span>
+      ${TradePlan.html()}
       <div class="chart-legend">${sw("#d97706", "VWAP")}${sw("#2563eb", "EMA 9")}${sw("#7c3aed", "EMA 20")}${sw("#0891b2", "EMA 50")}${sw("#db2777", "EMA 200")}
         <span title="Average volume of the same time slot over the previous ${CFG.day_rvol_sessions ?? 20} sessions, the baseline of the table's 5m RVOL. Volume ÷ this line = that candle's RVOL."><i class="lg-usual"></i>usual volume at this time</span>
         <span>solid bar = RVOL ≥ ${CFG.candle_rvol_threshold ?? 2}×</span><span>faded = candle still forming</span></div>
       <div class="readout" id="readout"></div>
       <div id="chartBox"><p class="muted">Loading chart…</p></div>`;
+  }
+  function drawChart() {
+    if (DETAIL.chart && !$("detail").hidden && $("chartBox")) Charts.draw($("chartBox"), DETAIL.chart, $("readout"), DETAIL.plan);
   }
   function scheduleChart(seconds) {
     clearTimeout(DETAIL.timer); DETAIL.timer = null;
@@ -1031,7 +1035,7 @@
       DETAIL.chart = data;
       const box = $("chartBox");
       if (box) {
-        Charts.draw(box, data, $("readout"));
+        TradePlan.setChart(data);                     // new levels and ATR; draws the chart with the lines
         $("chartNote").textContent = chartNote(data);
       }
       scheduleChart(data.refresh_in);
@@ -1051,6 +1055,7 @@
       const d = await res.json();
       if (!res.ok || sym !== DETAIL.sym) return;
       $("detailTitle").textContent = d.symbol;
+      TradePlan.setPrice(d.ltp);
       $("detailQuote").innerHTML = `${num(d.ltp)} ${signed(d.chg_pct, 2, "%")} <span class="muted">${esc(d.company || "")} · ${esc(d.time)} IST</span>`;
     } catch {}                                                                                 // keep the last quote
   }
@@ -1059,7 +1064,7 @@
     if (!sym) return;
     const changed = sym !== DETAIL.sym;
     DETAIL.sym = sym; SELECTED = sym;
-    if (changed) { DETAIL.chart = null; scheduleChart(null); $("detailBody").innerHTML = detailHtml(); $("detailTitle").textContent = sym; $("detailQuote").textContent = ""; }
+    if (changed) { DETAIL.chart = null; scheduleChart(null); DETAIL.plan = null; $("detailBody").innerHTML = detailHtml(); TradePlan.mount((p) => { DETAIL.plan = p; drawChart(); }); $("detailTitle").textContent = sym; $("detailQuote").textContent = ""; }
     $("detail").hidden = false;
     renderDetailStar();
     history.replaceState(null, "", `#stock=${encodeURIComponent(sym)}`);
@@ -1112,7 +1117,7 @@
     $("chartBox").innerHTML = '<p class="muted">Loading chart…</p>';
     loadChart(true);
   });
-  window.addEventListener("resize", () => { if (DETAIL.chart && !$("detail").hidden && $("chartBox")) Charts.draw($("chartBox"), DETAIL.chart, $("readout")); });
+  window.addEventListener("resize", drawChart);
 
   // ---------- search ----------
   const SEARCH_COLS = [["Bias", (r) => `<span class="tag bias-${r.bias}">${esc(r.bias)}</span>`],
@@ -1222,7 +1227,7 @@
         : `Dhan's ${{ minute: "per-minute", hour: "hourly", day: "daily" }[limitWait.holding] || limitWait.holding} request limit is nearly used (${limitWait.used[limitWait.holding].toLocaleString("en-IN")} of ${limitWait.caps[limitWait.holding].toLocaleString("en-IN")}): requests wait until about ${limitWait.resume_at} IST instead of being refused, so indicators may be behind. Fewer stocks in the full scan (Settings) need fewer requests.`;
       cls += " error"; }
     else if (h && h.stalled_since) { banner = `The 5-min indicator refresh has made no progress since ${h.stalled_since}: the strategy tabs, scores and breakouts are behind the market. Usually the network or Dhan; it resumes by itself.`; cls += " error"; }
-    else if (s.pause) { banner = `The computer was asleep (or the app was frozen) from ${s.pause.from} to ${s.pause.to}: prices, candles and alerts paused and are catching up, so anything from that window may show up late. Keep the Mac awake and the lid open during market hours.`; cls += " error"; }
+    else if (s.pause) { banner = `The computer was asleep (or the app was frozen) from ${s.pause.from} to ${s.pause.to}: prices, candles and alerts paused and are catching up, so anything from that window may show up late. Keep the computer awake (and a laptop lid open) during market hours.`; cls += " error"; }
     else if (s.data_state === "stale") { banner = `No price updates for over ${s.config.stale_seconds} seconds while the market is open: prices on screen may be out of date.`; cls += " error"; }
     else if (live && !f.connected) banner = `Live feed disconnected${f.last_error ? ` (${f.last_error})` : ""} — reconnecting automatically…`;
     else if (!s.ready) banner = live ? "Connecting to the live feed…" : "Loading candles and computing indicators… (first scan takes ~30 s for 50 stocks)";

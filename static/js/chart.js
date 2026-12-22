@@ -51,7 +51,7 @@
   const rvolOf = (vol, usual) => (ok(usual) && usual > 0 && ok(vol)) ? vol / usual : null;
   const lastOf = (a) => { for (let i = (a || []).length - 1; i >= 0; i--) if (ok(a[i])) return a[i]; return null; };
 
-  function draw(el, data, readoutEl) {
+  function draw(el, data, readoutEl, plan) {          // plan: {side, entry, stop, target, ...} from plan.js, or null
     const c = data.candles || [];
     const s = data.series || {};
     if (!c.length) { el.innerHTML = '<p class="muted">No candles for this stock yet.</p>'; return; }
@@ -74,7 +74,15 @@
     const [clo, chi] = extent([highs, lows]);
     const [olo, ohi] = extent([highs, lows, s.vwap || [], ...EMAS.map(([k]) => s[k] || [])]);
     const room = (chi - clo) * 0.6;
-    const plo = Math.max(olo, clo - room), phi = Math.min(ohi, chi + room);
+    let plo = Math.max(olo, clo - room), phi = Math.min(ohi, chi + room);
+    // The stop / target lines widen it too, by at most one candle range: a mistyped entry must not flatten the chart.
+    if (plan) {
+      const span = chi - clo, m = span * 0.12;
+      [plan.entry, plan.stop, plan.target].forEach((v) => {
+        if (v - m >= clo - span) plo = Math.min(plo, v - m);
+        if (v + m <= chi + span) phi = Math.max(phi, v + m);
+      });
+    }
     const yP = scale(box.price, plo, phi);
     const usual = s.vol_usual || [];
     const hasUsual = usual.some(ok);
@@ -90,6 +98,24 @@
     const yR = scale(box.rsi, 0, 100);
     const [alo, ahi] = extent([s.adx || [], s.plus_di || [], s.minus_di || []], [0, 30]);
     const yA = scale(box.adx, Math.min(0, alo), ahi);
+    const drawPlan = (p) => {
+      const b = box.price, x1 = W - pad.r, x0 = x(Math.max(0, ...sessionStarts)) - step / 2;
+      const clampY = (v) => Math.max(b.t, Math.min(b.t + b.h, yP(v)));
+      [["target", p.target], ["stop", p.stop]].forEach(([k, v]) => {
+        const y = clampY(v), e = clampY(p.entry);
+        parts.push(`<rect class="pz-${k}" x="${x0.toFixed(1)}" width="${(x1 - x0).toFixed(1)}" y="${Math.min(y, e).toFixed(1)}" height="${Math.abs(y - e).toFixed(1)}"/>`);
+      });
+      const lines = [["target", p.target, `TARGET 1:${p.rr} +₹${fmt(p.reward)}`], ["entry", p.entry, `${p.side === "sell" ? "SELL" : "BUY"} entry`],
+        ["stop", p.stop, `STOP LOSS −₹${fmt(p.risk)}`]].map(([k, v, t]) => ({ k, v, t, y: yP(v) })).sort((q, r) => q.y - r.y);
+      const shown = lines.filter((l) => l.y >= b.t && l.y <= b.t + b.h);
+      // Close together: the lines stay exact, their labels are spread so all can be read.
+      shown.forEach((l, i) => { l.ly = i ? Math.max(l.y, shown[i - 1].ly + 17) : l.y; });
+      for (let i = shown.length - 1, max = b.t + b.h + 6; i >= 0; i--, max -= 17) shown[i].ly = Math.min(shown[i].ly, max);
+      shown.forEach((l) => parts.push(`<g class="pl pl-${l.k}" data-price="${l.v}"><line x1="${pad.l}" x2="${x1}" y1="${l.y.toFixed(1)}" y2="${l.y.toFixed(1)}"/>`
+        + `<rect x="${x1 + 1}" y="${(l.ly - 8).toFixed(1)}" width="${pad.r - 2}" height="16" rx="3"/><text class="pl-tag" x="${x1 + 5}" y="${(l.ly + 4).toFixed(1)}">${fmt(l.v)}</text>`
+        + `<text class="pl-name" x="${pad.l + 6}" y="${(l.ly - 4).toFixed(1)}">${l.t}</text></g>`));
+      lines.filter((l) => !shown.includes(l)).forEach((l) => off.push(`${l.k} ${l.v > phi ? "above" : "below"} the scale (${fmt(l.v)})`));
+    };
     const parts = [`<defs><clipPath id="pclip"><rect x="${pad.l}" y="${box.price.t}" width="${plotW}" height="${box.price.h}"/></clipPath></defs>`];
     // grid + right axis labels
     const axis = (b, yf, vals, f) => vals.forEach((v) => {
@@ -163,6 +189,7 @@
       const v = lastOf(s[k]);
       return v === null || (v >= plo && v <= phi) ? null : `${label} ${v > phi ? "above" : "below"} the scale (${fmt(v)})`;
     }).filter(Boolean);
+    if (plan) drawPlan(plan);
     // MACD
     if (s.hist) {
       const y0 = yM(0);

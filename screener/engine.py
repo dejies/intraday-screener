@@ -26,6 +26,7 @@ from . import logs
 from . import pricevol
 from . import scoring
 from . import strategies as strat
+from . import trade_plan
 from .alerts import AlertCentre, AlertRules, SystemMonitor
 from .candidates import CandidateBook
 from .market_calendar import get_calendar
@@ -1749,6 +1750,7 @@ class ScreenerEngine:
             return {"symbol": sym, "interval": interval, "candles": [], "series": {}, "levels": {}, "sessions": [],
                     **chart_timing(now, interval, cfg.DEEP_SETTLE_SECONDS, speed)}
         df = df[df.index <= pd.Timestamp(now)]
+        df5 = ind.resample_candles(df, 5) if base == 1 else df      # the stop / target strip: always 5-min candles
         if interval == 15:
             df = ind.resample_candles(df, 15)
         done = ind.completed(df, now, interval)
@@ -1784,6 +1786,7 @@ class ScreenerEngine:
             row = next((r for r in self.rows if r["symbol"] == sym), {})
         levels = {k: row.get(k) for k in ("or_high", "or_low", "pdh", "pdl", "pivot", "r1", "s1", "vwap")}
         data = _clean({"symbol": sym, "interval": interval, "candles": rows, "series": out_series, "levels": levels,
+                       "plan": trade_plan.measurements(df5, now, cfg, row),
                        "sessions": [str(d) for d in days], "generated": now.strftime("%H:%M:%S"), "rvol": rvol_meta,
                        "vwap_note": "chart VWAP from candles; the table uses the exchange VWAP in live-feed mode"})
         timing = chart_timing(now, interval, cfg.DEEP_SETTLE_SECONDS, speed)

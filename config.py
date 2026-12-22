@@ -167,6 +167,15 @@ ADX_SLOPE_BARS = 3              # "ADX rising" compares with this many candles a
 ADX_STRONG_MIN = 25             # spec 4.7: ADX > 20 developing trend, > 25 stronger trend (display only)
 MACD_CONTEXT_INTERVAL_MIN = 15  # MACD on 15-min candles for trend context (spec 4.5)
 INTRADAY_ATR_PERIOD = 14        # ATR on 5-min candles, shown as % of price
+
+# "Stop loss & target" in the chart panel (screener/trade_plan.py, static/js/plan.js). A calculator, not advice.
+STOP_PLAN = {
+    "swing_bars": 10,              # swing low / high = the extremes of the last N completed 5-min candles today
+    "min_atr": 1.0,                # a chart level counts for the stop when it is this far from the entry ...
+    "max_atr": 3.0,                # ... up to this far (x the 5-min ATR); the nearest one is used
+    "cushion_atr": 0.25,           # the stop sits this far beyond that level
+    "fallback_atr": 1.5,           # no such level, or "ATR only": this far from the entry (as BACKTEST's stop)
+}
 VWAP_SLOPE_MINUTES = 15         # VWAP slope window
 VWAP_CROSS_BUFFER_PCT = 0.1     # price must clear VWAP by this % ...
 VWAP_CONFIRM_SECONDS = 60       # ... and stay there this long before a reclaim / loss counts
