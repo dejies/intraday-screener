@@ -166,7 +166,7 @@ def page_version(static_dir: Path, max_age: float = 5.0) -> str:
 
 def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] = None,
                settings_defaults: Optional[dict] = None, tokens=None, news=None, announce=None, stocklist=None,
-               backfill=None, budget=None, mywatch=None, scanner=None):
+               backfill=None, budget=None, mywatch=None, scanner=None, risk=None):
     """FastAPI app: static dashboard, JSON API, and /ws for incremental pushes.
 
     Local-only safety: requests must name a local Host (stops DNS-rebinding pages), POST bodies must
@@ -524,6 +524,8 @@ def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] =
             return JSONResponse(res, status_code=422)
         if scanner is not None and any(k.startswith("SIGNAL_SCANNER_") for k in res["applied"] + res["restart"]):
             await run_in_threadpool(scanner.config_changed)   # the scanner follows (restarting itself if needed)
+        if risk is not None and any(k.startswith("RISK_") for k in res["applied"] + res["restart"]):
+            await run_in_threadpool(risk.config_changed)
         return res
 
     def apply_and_save(changes: dict, reset: Optional[list] = None) -> dict:
@@ -551,6 +553,11 @@ def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] =
         app.include_router(scanner_router(scanner, apply_settings=apply_and_save))
         if hasattr(scanner, "persist_with"):           # its ON / OFF switch is saved like any other setting
             scanner.persist_with(lambda on: apply_and_save({"SIGNAL_SCANNER_ENABLED": bool(on)}))
+
+    if risk is not None:                               # Stop-loss and target levels (screener/risk_management/): a plugin
+        from screener.risk_management.api import router as risk_router
+        app.include_router(risk_router(risk, apply_settings=apply_and_save))
+        risk.persist_with(lambda on: apply_and_save({"RISK_ENABLED": bool(on)}))
 
     @app.websocket("/ws")
     async def ws(websocket: WebSocket):
@@ -782,6 +789,8 @@ def main() -> None:
                                        budget=budget, background=True), store)
 
     scanner = IntradayScannerPlugin(engine, cfg, history_client_fn=scanner_history_client)
+    from screener.risk_management import RiskManagementPlugin   # Stop-loss and target levels: OFF unless left ON
+    risk = RiskManagementPlugin(engine, cfg, config.DATA_DIR / ("risk_trades.demo.json" if args.demo else "risk_trades.json"))
     threading.Thread(target=engine.run_forever, args=(stop,), daemon=True, name="screener").start()
     if tokens is not None:
         tokens.start(stop)
@@ -802,8 +811,9 @@ def main() -> None:
     try:
         import uvicorn
         app = create_app(engine, cfg, settings_path, defaults, tokens=tokens, news=news, announce=announce,
-                         stocklist=stocklist, backfill=backfill, budget=budget, mywatch=mywatch, scanner=scanner)
+                         stocklist=stocklist, backfill=backfill, budget=budget, mywatch=mywatch, scanner=scanner, risk=risk)
         threading.Timer(3.0, scanner.start_if_enabled).start()   # left ON last time: it starts on its own
+        threading.Timer(4.0, risk.start_if_enabled).start()
         uvicorn.run(app, host=cfg.HOST, port=args.port, log_level="warning", ws_max_size=1 << 20,
                     log_config=None)                 # use our logging: JSON file, redaction
     finally:
@@ -817,6 +827,10 @@ def main() -> None:
             scanner.shutdown()                  # its worker only; ON / OFF stays as saved
         except Exception:
             log.exception("Signal scanner shutdown failed")
+        try:
+            risk.shutdown()
+        except Exception:
+            log.exception("Risk levels shutdown failed")
         if awake is not None:
             awake.terminate()
 

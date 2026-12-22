@@ -1227,6 +1227,24 @@ Every pattern goes to `candlestick_patterns`. The rules, the formulas and every 
 
 A rule set, not a forecast: for learning, not advice.
 
+## Stop-loss and target levels
+
+A plugin you switch on and off while the app runs: tick **Enable Automatic Stop-Loss / Target Price Identification** above
+the stock tables. Each listed stock then gets an entry, a stop-loss, one or two targets, risk and reward per share, the
+RRR, the methods used, a confidence score and a status, right after its *Chg %*.
+
+- **Stop-loss methods:** Swing High / Low, VWAP, EMA, ATR, Breakout Candle. **Target methods:** Support / Resistance,
+  Fibonacci Extension, Risk-Reward, Chart Pattern. Choose one of each, or *Automatic*: every method is tried and the best
+  valid pair wins (weights in Settings). Prices are never averaged; hover a cell for the reasons.
+- **Valid** needs at least 1:2 (configurable), a stop at most 2% away and no major support / resistance before the target.
+  Otherwise the stock is **Invalid**, with the reason: no target is made up. **Pending** = candles or prices missing or old.
+  In quiet markets most stocks are Invalid.
+- **✓** marks a trade you took: its levels are frozen for the day and the stop never moves away. A note, not an order.
+- **OFF** stops the calculations only; the last levels stay, greyed. Everything else in the app is unaffected.
+
+Direction: BUY for strategy candidates, otherwise the vote bias. No Dhan requests, and **it never places an order**.
+Confidence is not a probability of profit. Rules, settings and examples: [docs/risk-levels.md](docs/risk-levels.md).
+
 ## Access-token auto-renewal
 
 Dhan access tokens last 24 hours. Dhan's `RenewToken` call swaps a token that's **still valid** for a
@@ -1340,6 +1358,7 @@ screener/token_manager.py  access-token auto-renewal: schedule, RenewToken call,
 screener/backtest.py    causal features, candle-close replay, trade simulation, costs, metrics, reports
 static/index.html       dashboard page; static/css/app.css; static/js/app.js (state, tables, alerts, detail)
 static/manifest.webmanifest, static/icons/  the app's name, colours and icon (window, taskbar, shortcuts)
+screener/risk_management/   stop-loss and target levels (plugin); static/js/risk.js is its dashboard part
 static/js/plan.js       the chart panel's stop loss & target strip (measurements: screener/trade_plan.py)
 static/js/chart.js      SVG candle / volume / RVOL / MACD / RSI / ADX chart for the stock panel
 static/js/announce.js, static/js/mywatchlist.js  the floating Announcements and My watchlist windows

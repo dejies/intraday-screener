@@ -40,7 +40,9 @@ class State(str, enum.Enum):
 
 class IntradayScannerController:
     def __init__(self, service_factory: Callable[[], object], persist_enabled: Callable[[bool], None] | None = None,
-                 clock: Callable[[], datetime] = datetime.now, join_timeout: float = 15.0):
+                 clock: Callable[[], datetime] = datetime.now, join_timeout: float = 15.0,
+                 label: str = "Signal scanner", worker_name: str = WORKER_NAME):
+        self._label, self._worker_name = label, worker_name     # another plugin may use the same lifecycle
         self._factory = service_factory
         self._persist = persist_enabled
         self._clock = clock
@@ -64,7 +66,7 @@ class IntradayScannerController:
             if gen is not None and gen != self._gen:
                 return False                           # a worker from an earlier start: it no longer decides
             if state != self._state:
-                log.info("Signal scanner: %s -> %s%s", self._state.value, state.value, f" ({error})" if error else "")
+                log.info("%s: %s -> %s%s", self._label, self._state.value, state.value, f" ({error})" if error else "")
                 self._since = self._clock()
             self._state = state
             if state == State.ERROR:
@@ -138,7 +140,7 @@ class IntradayScannerController:
             try:
                 service = self._factory()
             except Exception as exc:
-                log.exception("Signal scanner: could not be created")
+                log.exception("%s: could not be created", self._label)
                 self._set(State.ERROR, f"{type(exc).__name__}: {exc}")
                 return self.get_status()
             stop = threading.Event()
@@ -148,7 +150,7 @@ class IntradayScannerController:
                 self._service, self._stop, self._starts = service, stop, self._starts + 1
                 self._last_view = None
             self._set(State.INITIALIZING)
-            t = threading.Thread(target=self._worker, args=(service, stop, gen), name=WORKER_NAME, daemon=True)
+            t = threading.Thread(target=self._worker, args=(service, stop, gen), name=self._worker_name, daemon=True)
             with self._state_lock:
                 self._thread = t
             t.start()
@@ -173,8 +175,8 @@ class IntradayScannerController:
             if t is not None and t is not threading.current_thread():
                 t.join(self._join_timeout)
                 if t.is_alive():
-                    log.warning("Signal scanner: the worker didn't end within %.0f s; it is detached and ends on "
-                                "its own (it no longer changes the state)", self._join_timeout)
+                    log.warning("%s: the worker didn't end within %.0f s; it is detached and ends on "
+                                "its own (it no longer changes the state)", self._label, self._join_timeout)
             with self._state_lock:
                 view = self._last_view                 # (a worker that failed already left its last results)
             if svc is not None:
@@ -182,7 +184,7 @@ class IntradayScannerController:
                     view = svc.snapshot()
                     svc.close()
                 except Exception:
-                    log.exception("Signal scanner: cleanup failed")
+                    log.exception("%s: cleanup failed", self._label)
             with self._state_lock:
                 self._gen += 1                         # a detached worker can no longer change anything
                 self._thread, self._stop, self._service = None, None, None
@@ -213,7 +215,7 @@ class IntradayScannerController:
             self._set(State.RUNNING, gen=gen)
             service.run(stop)
         except Exception as exc:                       # fault isolation: log it, show it, end this worker only
-            log.exception("Signal scanner failed")
+            log.exception("%s failed", self._label)
             if self._set(State.ERROR, f"{type(exc).__name__}: {exc}", gen=gen):
                 try:
                     view = service.snapshot()
@@ -238,4 +240,4 @@ class IntradayScannerController:
         try:
             self._persist(on)
         except Exception:
-            log.exception("Signal scanner: couldn't save ON/OFF")
+            log.exception("%s: couldn't save ON/OFF", self._label)

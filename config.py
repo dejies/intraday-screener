@@ -239,6 +239,39 @@ WATCH_COOLDOWN_MIN = 15         # at most one signal of a kind per stock in this
 WATCH_OUTCOME_MINUTES = 10      # a hit = price cleared the level by BREAKOUT_BUFFER_PCT within this
 WATCH_UNTIL = "15:10"           # no new signals after this (IST)
 
+# --- Stop-loss and target levels (screener/risk_management/): a plugin, OFF until you switch it on -----------
+# Entry, stop-loss, targets, RRR and a confidence score for the listed stocks. Suggestions, never orders; no Dhan
+# requests. The multiples and weights are starting values, not tested for profitability. See docs/risk-levels.md.
+RISK_ENABLED = False
+RISK_STOP_METHOD = "auto"        # auto, swing, vwap, ema, atr, breakout
+RISK_TARGET_METHOD = "auto"      # auto, support_resistance, fibonacci, risk_reward, chart_pattern
+RISK_RRR = 2.0                   # the Risk-Reward method's target: 1 : this
+RISK_MIN_RRR = 2.0               # a setup below this is INVALID
+RISK_TIMEFRAME = 5               # candle size measured (minutes): 5 or 15
+RISK_BUFFER_MODE = "atr"         # room beyond a level: "atr" (RISK_BUFFER_ATR) or "percent" (RISK_BUFFER_PCT)
+RISK_BUFFER_ATR = 0.25
+RISK_BUFFER_PCT = 0.10
+RISK_SWING_LEFT = 3              # a swing: beyond this many candles before it ...
+RISK_SWING_RIGHT = 3             # ... and after it (it is confirmed once these have completed)
+RISK_SWING_MIN_ATR = 0.5         # ... after a move of at least this x ATR on both sides
+RISK_VWAP_MAX_ATR = 2.5          # VWAP further away than this isn't used
+RISK_EMA_PERIODS = (9, 20, 50)
+RISK_ATR_PERIOD = 14
+RISK_ATR_MULT = 1.5              # 0.5 - 4.0
+RISK_BREAKOUT_BARS = 12          # a breakout candle closes beyond this many candles before it ...
+RISK_BREAKOUT_MAX_AGE = 12       # ... and it (or a chart pattern's break) is at most this many candles old
+RISK_MIN_SL_ATR = 0.5            # a closer stop is inside normal noise
+RISK_MAX_SL_PCT = 2.0            # a stop further than this % of the price is rejected
+RISK_MIN_TARGET_ATR = 1.0
+RISK_MAX_TARGET_ATR = 12.0
+RISK_MAJOR_LEVEL = 0.7           # support / resistance this strong (0-1) may not stand before a target
+RISK_MAX_STALE_CANDLES = 2       # the newest completed candle may be missing by this many
+RISK_NET_COSTS = False           # also show the RRR after costs (BACKTEST["costs"], capital_per_trade)
+RISK_TRAIL_STOP = False          # entered trades: let the stop follow the price (only ever closer)
+RISK_REFRESH_SECONDS = 5
+RISK_STOP_WEIGHTS = {"swing": 30, "atr": 25, "vwap": 20, "ema": 15, "breakout": 10}           # Automatic; 0 = never
+RISK_TARGET_WEIGHTS = {"support_resistance": 35, "risk_reward": 30, "fibonacci": 20, "chart_pattern": 15}
+
 # --- Intraday signal scanner (screener/signal_scanner/): a plugin, OFF until you switch it on ---------------
 # Candlestick pattern + RVOL + MACD + RSI + ADX/DI + VWAP + EMA + relative strength (vs NIFTY 50 and the stock's
 # sector) on completed candles of the chosen timeframes, for the stocks of the chosen NSE indices under a maximum
