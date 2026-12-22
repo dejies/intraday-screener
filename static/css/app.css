@@ -553,3 +553,23 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
   .sg-bar input[type=search] { width: 7em; }
 }
 .sg-macd { display: inline-block; max-width: 6.5em; white-space: normal; line-height: 1.25; }   /* "Fresh bullish cross" wraps instead of widening the table */
+
+/* ---- "Stop loss & target" strip in the chart panel (plan.js) and its lines (chart.js) ---- */
+.plan { border: 1px solid var(--border); border-radius: 10px; margin: 8px 0; padding: 9px 12px; background: var(--bg); }
+.plan-row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-size: 13px; }
+.plan label { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); }
+.plan input[type=number], .plan select { font: inherit; padding: 4px 7px; border: 1px solid var(--border); border-radius: 7px; background: var(--panel); color: var(--text); }
+.plan input[type=number] { width: 92px; font-weight: 650; } .plan input.short { width: 60px; }
+.plan-live { padding: 3px 8px; font-size: 12px; }
+.plan-side { display: inline-flex; }
+.plan-side button { padding: 4px 13px; border-radius: 7px 0 0 7px; } .plan-side button + button { border-radius: 0 7px 7px 0; border-left: 0; }
+.plan-side button[aria-pressed="true"] { background: var(--bull); border-color: var(--bull); color: var(--panel); font-weight: 650; }
+.plan-side button[data-side="sell"][aria-pressed="true"] { background: var(--bear); border-color: var(--bear); }
+.plan-out { display: flex; flex-wrap: wrap; gap: 4px 26px; margin-top: 9px; font-size: 13px; align-items: baseline; font-variant-numeric: tabular-nums; }
+.plan-out b { font-size: 17px; margin: 0 3px; }
+.plan-why { margin-top: 5px; font-size: 12px; color: var(--muted); } .plan-warn { color: var(--warn); }
+.chart .pz-target { fill: var(--bull); opacity: .1; } .chart .pz-stop { fill: var(--bear); opacity: .1; }
+.chart .pl { --pl: var(--accent); } .chart .pl-target { --pl: var(--bull); } .chart .pl-stop { --pl: var(--bear); }
+.chart .pl line { stroke: var(--pl); stroke-width: 1.6; } .chart .pl-entry line { stroke-dasharray: 5 3; }
+.chart .pl rect { fill: var(--pl); } .chart .pl text.pl-tag { fill: var(--panel); font-weight: 700; font-size: 11px; }
+.chart .pl text.pl-name { fill: var(--pl); font-weight: 700; font-size: 11.5px; paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }

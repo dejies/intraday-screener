@@ -591,7 +591,7 @@ The app must be running at night for this. On a Windows PC, set it not to sleep 
 | **My watchlist** | violet floating window, bottom left: your own stocks (☆ on a chart panel or an Announcements card) with the screener's indicators, and **📢** beside each symbol for its filings and headlines in a window of their own; **W** opens / closes it ([details](#my-watchlist-your-own-stocks-and-their-news)) |
 | **Update banner** | after an update (a `git pull`, a new version) the open page says *The screener was updated* with a **Reload** button, so it doesn't keep running the old page. Click the page once afterwards to switch sound back on |
 | **Tables** | click a header to sort (again to reverse, a third time for the default order); rows are updated in place, NEW / weakening / removed candidates are marked, rows with a fresh alert are highlighted |
-| **Stock chart** (click a stock) | The chart only: 1m / 5m / 15m candles with VWAP and EMA 9 / 20 / 50 / 200, volume with a *usual volume* line (RVOL baseline), an RVOL panel (volume ÷ usual), MACD, RSI and ADX / +DI / −DI panels, and a crosshair readout of every value. The times are shown right under the candles as well as at the bottom, with a tag at the hovered candle, and the values line stays at the top of the panel while you scroll. It reloads after each of its candles closes; the header shows the price and change. Candles come from `data/market.sqlite`: Dhan is asked only for the ones not stored yet, and from 16:05 (35 min after the close) until the next open not at all once the day's final candles are stored Link to it with `#stock=SYMBOL` |
+| **Stock chart** (click a stock) | The chart only: 1m / 5m / 15m candles with VWAP and EMA 9 / 20 / 50 / 200, volume with a *usual volume* line (RVOL baseline), an RVOL panel (volume ÷ usual), MACD, RSI and ADX / +DI / −DI panels, and a crosshair readout of every value. The times are shown right under the candles as well as at the bottom, with a tag at the hovered candle, and the values line stays at the top of the panel while you scroll. It reloads after each of its candles closes; the header shows the price and change. Candles come from `data/market.sqlite`: Dhan is asked only for the ones not stored yet, and from 16:05 (35 min after the close) until the next open not at all once the day's final candles are stored Link to it with `#stock=SYMBOL`. A **Stop loss & target** strip above the candles works out both prices from your entry and draws them ([details](#stop-loss-and-target-in-the-stock-chart)) |
 | **Alert bar** (bottom of the page) | the newest alert in one line, flashing in its severity colour, with the unread counts; click it, the 🔔 badge or press <kbd>A</kbd> to open the alert centre, <kbd>Esc</kbd> or <kbd>A</kbd> to close it, drag its top edge to resize (see [Alert centre](#alert-centre)) |
 | **Settings** (`/settings`) | see below |
 | **Backtests** (`/backtests`) | saved `backtest.py` runs: variants in-sample vs out-of-sample, equity curve, breakdowns, trades (see [Backtesting](#backtesting)) |
@@ -624,6 +624,23 @@ for the usual-volume line. The line under the candle-size buttons gives the time
 minutes), computed over the loaded history, and drawn once there are that many candles. The price scale
 always fits the candles; if an EMA (usually EMA 200) is far away it runs off the panel and the panel title
 says so, e.g. *EMA 200 below the scale (1,234.50)*. The crosshair readout always gives its value.
+
+### Stop loss and target in the stock chart
+
+Open a stock's chart, choose **Buy** or **Sell**, and type your entry (it follows the current price until you do;
+*↺ current price* goes back). The strip shows the stop loss, the target and the risk and reward per share, and the
+chart draws the three prices as lines. **Risk : reward** starts at 1 : 2; your ratio, the stop method and the *Lines on
+chart* tick are remembered in this browser. It only calculates: it never places an order.
+
+For a Buy (a Sell is the mirror image), with ATR = the 14-period ATR of 5-min candles, on every chart size:
+
+1. **Level:** the nearest chart level below the entry that is 1-3 × ATR away: the low / high of the last 10 candles,
+   of the day, of the opening range and of the previous day, VWAP, pivot, S1 and R1.
+2. **Stop loss** = that level − 0.25 × ATR. No such level, or *ATR only*: entry − 1.5 × ATR. *My own price*: yours.
+3. **Target** = entry + (entry − stop) × ratio. ⚠ names the first level standing between the entry and the target.
+
+Prices are rounded to ₹0.05 (₹0.01 below ₹250). A line too far away to fit is named in the chart's title instead.
+The multiples are `STOP_PLAN` in `config.py`: starting values, not tested for profitability. For learning, not advice.
 
 ### Settings page
 
@@ -1323,6 +1340,7 @@ screener/token_manager.py  access-token auto-renewal: schedule, RenewToken call,
 screener/backtest.py    causal features, candle-close replay, trade simulation, costs, metrics, reports
 static/index.html       dashboard page; static/css/app.css; static/js/app.js (state, tables, alerts, detail)
 static/manifest.webmanifest, static/icons/  the app's name, colours and icon (window, taskbar, shortcuts)
+static/js/plan.js       the chart panel's stop loss & target strip (measurements: screener/trade_plan.py)
 static/js/chart.js      SVG candle / volume / RVOL / MACD / RSI / ADX chart for the stock panel
 static/js/announce.js, static/js/mywatchlist.js  the floating Announcements and My watchlist windows
 static/js/scanner.js    the 📡 Signals header control and the Intraday signals window

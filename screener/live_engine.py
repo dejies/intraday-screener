@@ -664,7 +664,7 @@ class LiveScreenerEngine(ScreenerEngine):
                                   "text": f"The computer was asleep (or the app was frozen) for {_fmt_gap(gap)}, "
                                           f"{self.last_pause['from']} to {self.last_pause['to']}. Prices, candles and alerts "
                                           "paused and are catching up now; anything that happened in between may be "
-                                          "reported late. Keep the Mac awake and the lid open during market hours."}, now)
+                                          "reported late. Keep the computer awake (and a laptop lid open) during market hours."}, now)
         if getattr(self.feed, "force_reconnect", lambda _r: False)(f"the computer was asleep for {_fmt_gap(gap)}"):
             self._last_forced = _time.monotonic()
 

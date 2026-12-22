@@ -175,7 +175,7 @@ def _fields() -> list[dict]:
           help="time for Dhan to publish the finished candle"),
         F("API_REQUEST_DEADLINE_SECONDS", "Give up on a Dhan request after (s)", "int", GROUPS[7], min=5, max=120,
           restart=True, help="covers a hung DNS lookup, which Dhan's own timeouts don't"),
-        F("PREVENT_SLEEP", "Keep the Mac awake while the live app runs", "bool", GROUPS[7], restart=True,
+        F("PREVENT_SLEEP", "Keep the computer awake while the live app runs", "bool", GROUPS[7], restart=True,
           help="macOS caffeinate: no idle sleep; the display can still turn off; closing the lid on battery still sleeps it"),
         F("DATA_API_MAX_PER_SECOND", "Dhan data requests per second", "float", GROUPS[7], min=0.5, max=5, restart=True,
           help="Dhan allows 5 per second"),
