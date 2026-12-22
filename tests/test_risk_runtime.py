@@ -335,3 +335,24 @@ def test_the_dashboard_section_and_columns(world):
     finally:
         page.close()
         server.should_exit = True
+
+
+@pytest.mark.skipif(browser_binary() is None, reason="no Chrome / Edge / Chromium")
+def test_the_settings_page_changes_the_methods_without_a_restart(world):
+    import uvicorn
+    port = free_port()
+    server = uvicorn.Server(uvicorn.Config(world.app, host="127.0.0.1", port=port, log_level="warning"))
+    threading.Thread(target=server.run, daemon=True).start()
+    assert wait_for(lambda: server.started, timeout=10)
+    world.plugin.enable()
+    page = Page(browser_binary(), f"http://127.0.0.1:{port}/settings")
+    try:
+        page.until("!!document.querySelector('select[data-key=RISK_STOP_METHOD]')")
+        assert "restart" not in page.js("document.querySelector('tr[data-row=RISK_STOP_METHOD]').innerText")
+        page.js("for (const [k, v] of [['RISK_STOP_METHOD', 'atr'], ['RISK_TARGET_METHOD', 'risk_reward']]) { const e = document.querySelector(`select[data-key=${k}]`); "
+                "e.value = v; e.dispatchEvent(new Event('change', {bubbles: true})); } document.getElementById('save').click(); 0")
+        page.until("document.getElementById('result').textContent === 'saved and working now, no restart needed: Stop-loss method, Target method'")
+        assert wait_for(lambda: {r["sl_method"] for r in world.plugin.view()["rows"].values() if r["stop"]} == {"ATR"}, timeout=5)
+    finally:
+        page.close()
+        server.should_exit = True

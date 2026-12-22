@@ -639,7 +639,7 @@ For a Buy (a Sell is the mirror image), with ATR = the 14-period ATR of 5-min ca
 2. **Stop loss** = that level − 0.25 × ATR. No such level, or *ATR only*: entry − 1.5 × ATR. *My own price*: yours.
 3. **Target** = entry + (entry − stop) × ratio. ⚠ names the first level standing between the entry and the target.
 
-Prices are rounded to ₹0.05 (₹0.01 below ₹250). A line too far away to fit is named in the chart's title instead.
+Prices are rounded to the stock's own NSE price step (from Dhan's instrument list, e.g. TCS ₹0.10, MARUTI ₹1). A line too far away to fit is named in the chart's title instead.
 The multiples are `STOP_PLAN` in `config.py`: starting values, not tested for profitability. For learning, not advice.
 
 ### Settings page
@@ -1359,6 +1359,7 @@ screener/backtest.py    causal features, candle-close replay, trade simulation, 
 static/index.html       dashboard page; static/css/app.css; static/js/app.js (state, tables, alerts, detail)
 static/manifest.webmanifest, static/icons/  the app's name, colours and icon (window, taskbar, shortcuts)
 screener/risk_management/   stop-loss and target levels (plugin); static/js/risk.js is its dashboard part
+screener/ticks.py        NSE price steps per stock (Dhan's instrument list, else the bands)
 static/js/plan.js       the chart panel's stop loss & target strip (measurements: screener/trade_plan.py)
 static/js/chart.js      SVG candle / volume / RVOL / MACD / RSI / ADX chart for the stock panel
 static/js/announce.js, static/js/mywatchlist.js  the floating Announcements and My watchlist windows

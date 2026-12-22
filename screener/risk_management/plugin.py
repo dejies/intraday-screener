@@ -23,8 +23,7 @@ class RiskManagementPlugin:
         self.rcfg = RiskManagementConfig.from_cfg(cfg)
         self._on_setting = self.rcfg.enabled
         self.data = MarketData(engine)
-        data_dir = getattr(cfg, "DATA_DIR", None)
-        self.ticks = TickSizes(Path(data_dir) / "scrip_master.csv" if data_dir else None)
+        self.ticks = getattr(engine, "ticks", None) or TickSizes(None)     # the screener's, shared with the chart
         self.book = TradeBook(trades_path)
         self._retained: dict | None = None                  # the last levels, shown as inactive while OFF
         self._ops = threading.RLock()

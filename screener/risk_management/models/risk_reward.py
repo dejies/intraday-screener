@@ -1,31 +1,10 @@
-"""Risk / reward arithmetic and NSE price steps."""
+"""Risk / reward arithmetic. (Price steps: screener/ticks.py.)"""
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 
+from ...ticks import nse_tick, round_to_tick  # noqa: F401  (re-exported by models)
 from .trade_levels import Side
-
-# NSE cash-market tick by price band, used when Dhan's instrument list has no tick for the stock.
-TICK_BANDS = ((250, 0.01), (1000, 0.05), (5000, 0.10), (10000, 0.50), (20000, 1.00))
-TOP_TICK = 5.00
-
-
-def nse_tick(price: float) -> float:
-    for limit, tick in TICK_BANDS:
-        if price < limit:
-            return tick
-    return TOP_TICK
-
-
-def round_to_tick(price: float, tick: float, mode: str = "nearest") -> float:
-    """A multiple of `tick`: "down", "up" or "nearest". (The epsilon keeps 100.05 / 0.05 = 2000.9999 a multiple.)"""
-    if not (tick and tick > 0) or not math.isfinite(price):
-        return price
-    q = price / tick
-    n = math.floor(q + 1e-6) if mode == "down" else math.ceil(q - 1e-6) if mode == "up" else math.floor(q + 0.5)
-    return round(n * tick, 4)
-
 
 def tighten_only(side: Side, current: float, proposed: float) -> float:
     """The stop of an entered trade: it may move towards the price, never away from it."""
