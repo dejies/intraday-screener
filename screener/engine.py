@@ -27,6 +27,7 @@ from . import pricevol
 from . import scoring
 from . import strategies as strat
 from . import trade_plan
+from .ticks import TickSizes
 from .alerts import AlertCentre, AlertRules, SystemMonitor
 from .candidates import CandidateBook
 from .market_calendar import get_calendar
@@ -713,6 +714,8 @@ class ScreenerEngine:
     def __init__(self, client, symbols: list[str], cfg, overrides: dict[str, str] | None = None,
                  store=None, meta: dict[str, dict] | None = None):
         self.client, self.symbols, self.cfg = client, symbols, cfg
+        data_dir = getattr(cfg, "DATA_DIR", None)
+        self.ticks = TickSizes(Path(data_dir) / "scrip_master.csv" if data_dir else None)   # price steps (the chart's calculator)
         self.meta = meta or {}                 # sector / industry / company per symbol (watchlist.csv)
         self.overrides = overrides or {}
         self.store = store                     # MarketStore: alerts are saved here when given
@@ -1785,8 +1788,12 @@ class ScreenerEngine:
         with self.lock:
             row = next((r for r in self.rows if r["symbol"] == sym), {})
         levels = {k: row.get(k) for k in ("or_high", "or_low", "pdh", "pdl", "pivot", "r1", "s1", "vwap")}
+        plan = trade_plan.measurements(df5, now, cfg, row)
+        if plan is not None:
+            self.ticks.load()                              # (only re-read when the list changed)
+            plan["tick"] = self.ticks.listed(sym)          # None: the page uses NSE's bands for the price typed
         data = _clean({"symbol": sym, "interval": interval, "candles": rows, "series": out_series, "levels": levels,
-                       "plan": trade_plan.measurements(df5, now, cfg, row),
+                       "plan": plan,
                        "sessions": [str(d) for d in days], "generated": now.strftime("%H:%M:%S"), "rvol": rvol_meta,
                        "vwap_note": "chart VWAP from candles; the table uses the exchange VWAP in live-feed mode"})
         timing = chart_timing(now, interval, cfg.DEEP_SETTLE_SECONDS, speed)

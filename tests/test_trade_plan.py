@@ -80,6 +80,17 @@ def test_the_chart_api_sends_5_min_measurements_on_every_candle_size(app_):
     assert p1["interval"] == 5 and set(by_name(p1)) == set(by_name(p5))
 
 
+def test_the_chart_api_sends_the_stocks_own_price_step(tmp_path):
+    head = "SEM_EXM_EXCH_ID,SEM_SEGMENT,SEM_TRADING_SYMBOL,SEM_TICK_SIZE,SEM_INSTRUMENT_NAME\n"
+    syms = load_watchlist(config.NIFTY50_FILE)[:2]
+    (tmp_path / "scrip_master.csv").write_text(head + f"NSE,E,{syms[0]},50.0000,EQUITY\n", encoding="utf-8")
+    cfg = ns(DATA_DIR=tmp_path)
+    eng = ScreenerEngine(DemoClient(syms, speed=0, start="13:20", benchmark=cfg.BENCHMARK), syms, cfg)
+    eng.bootstrap()
+    assert eng.chart_data(syms[0], 5)["plan"]["tick"] == 0.5
+    assert eng.chart_data(syms[1], 5)["plan"]["tick"] is None                          # not in the list: the page's bands
+
+
 @pytest.mark.skipif(browser_binary() is None, reason="no Chrome / Edge / Chromium")
 def test_the_strip_calculates_and_draws_the_lines(app_):
     import uvicorn
@@ -111,6 +122,15 @@ def test_the_strip_calculates_and_draws_the_lines(app_):
         assert calc([("pivot", 490)])["stop"] == 497 == calc([("swing low", 497.5)], method="atr")["stop"]
         assert calc(method="manual", manual=495)["target"] == 510
         assert calc(entry=20.0, atr=0.02)["stop"] == pytest.approx(19.97)              # paise steps on a cheap stock
+        # each price is a multiple of the stock's NSE step: Dhan's (m.tick), else the band of the entry
+        for entry, atr, want in ((100, 1.003, 0.01), (500, 2.013, 0.05), (2105.8, 6.82, 0.1), (8915, 30.3, 0.5), (12000, 41.7, 1), (45000, 160, 5)):
+            r = calc(entry=entry, atr=atr)
+            exact = entry - 1.5 * atr
+            assert abs(r["stop"] / want - round(r["stop"] / want)) < 1e-6 and abs(r["stop"] - exact) <= want / 2 + 1e-9, entry
+            assert abs(r["target"] / want - round(r["target"] / want)) < 1e-6
+        m = {"atr": 30.3, "params": P, "levels": [], "tick": 1.0}
+        r = page.js(f"TradePlan.compute({json.dumps(m)}, {{side: 'sell', entry: 3229, rr: 2, method: 'atr', manual: 0}})")
+        assert (r["stop"], r["target"]) == (3274, 3139)                                 # MARUTI-like: whole rupees
         for bad in (calc(method="manual", manual=501), calc(entry=0), calc(rr=0), calc(atr=None), calc(side="sell", rr=500)):
             assert bad["error"]
         assert calc(atr=None, method="manual", manual=495)["stop"] == 495

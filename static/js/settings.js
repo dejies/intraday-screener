@@ -54,8 +54,9 @@
     const res = await fetch("/api/settings", { cache: "no-store" });
     SCHEMA = await res.json();
     const n = SCHEMA.notes || {};
-    $("notes").innerHTML = `<p><strong>How this works.</strong> Changes are checked together on the server and apply to the running screener from its
-      next refresh, except those marked <span class="tag restart">restart</span>, which take effect when you restart <code>app.py</code>.
+    $("notes").innerHTML = `<p><strong>How this works.</strong> Changes made on this page work in the running screener right after <em>Save</em>: no restart. The only
+      exceptions are the few with a <span class="tag restart">restart</span> tag beside their own name (${SCHEMA.fields.filter((f) => f.restart).length} of ${SCHEMA.fields.length}).
+      Editing <code>config.py</code> itself always needs a restart, so change settings here instead.
       They're saved to <code>${esc(SCHEMA.file || "(not saved: no settings file)")}</code> and loaded over the <code>config.py</code> defaults at start.
       Changing indicator periods changes the values from the next candle refresh.</p>
       <p class="muted">${esc(n.session || "")} ${esc(n.channels || "")} ${esc(n.credentials || "")}</p>`;
@@ -89,10 +90,11 @@
     const res = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     return [res.status, await res.json()];
   }
+  const name = (k) => (SCHEMA.fields.find((f) => f.key === k) || { label: k }).label;
   function report(r) {
     const parts = [];
-    if (r.applied && r.applied.length) parts.push(`applied live: ${r.applied.length}`);
-    if (r.restart && r.restart.length) parts.push(`restart app.py for: ${r.restart.join(", ")}`);
+    if (r.applied && r.applied.length) parts.push(`saved and working now, no restart needed: ${r.applied.map(name).join(", ")}`);
+    if (r.restart && r.restart.length) parts.push(`saved, but works only after you restart app.py: ${r.restart.map(name).join(", ")}`);
     if (r.errors && Object.keys(r.errors).length) parts.push(`problems: ${Object.entries(r.errors).map(([k, v]) => `${k} ${v}`).join("; ")}`);
     $("result").textContent = parts.join(" · ") || "nothing changed";
     $("result").className = r.errors && Object.keys(r.errors).length ? "down" : "up";

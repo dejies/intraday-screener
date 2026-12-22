@@ -18,11 +18,11 @@ from datetime import datetime, timedelta
 
 from ...signal_scanner.candles import CandleSource, last_complete_start
 from ...signal_scanner.service import MarketData
+from ...ticks import TickSizes
 from ..analysis import build_structure
 from ..config import RiskManagementConfig
 from ..engine import LevelsCalculator
 from ..models import Side, TradeLevels, TradeStatus
-from .tick_sizes import TickSizes
 from .trade_book import TradeBook
 
 log = logging.getLogger(__name__)

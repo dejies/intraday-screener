@@ -9,8 +9,10 @@
   };
   const fmt = (v) => Number(v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const cap = (s) => s[0].toUpperCase() + s.slice(1);
-  // Prices move in steps: 1 paisa below Rs 250 (a cheap stock's stop can be a few paise away), 5 paise above.
-  const tick = (v, price) => { const n = price < 250 ? 100 : 20; return Math.round(v * n) / n; };
+  // Prices move in steps: the stock's own (`tick`, from Dhan's instrument list), or NSE's band for the price
+  // (the same bands as screener/ticks.py).
+  const BANDS = [[250, 0.01], [1000, 0.05], [5000, 0.1], [10000, 0.5], [20000, 1]];
+  const stepOf = (m, price) => (m && m.tick > 0 ? m.tick : (BANDS.find(([limit]) => price < limit) || [0, 5])[1]);
 
   // {entry, stop, target, risk, reward, why, blocker} or {error}. `m` is the server's block (may be null).
   function compute(m, { side, entry, rr, method, manual }) {
@@ -18,6 +20,7 @@
     if (!(entry > 0)) return { error: "Type an entry price." };
     if (!(rr > 0)) return { error: "Type a risk : reward ratio above 0." };
     const levels = ((m && m.levels) || []).map((l) => ({ ...l, dist: (entry - l.price) * g }));   // > 0: on the stop's side
+    const step = stepOf(m, entry), tick = (v) => Number((Math.round(v / step) * step).toFixed(4));
     let stop, why;
     if (method === "manual") {
       if (!(manual > 0)) return { error: "Type your stop price." };
@@ -33,11 +36,11 @@
           why = `${near.name} ${fmt(near.price)}, ${g > 0 ? "minus" : "plus"} a ${p.cushion_atr} × ATR cushion (ATR ${fmt(atr)})`;
         } else why = `no chart level ${p.min_atr}–${p.max_atr} × ATR away, so ${why}`;
       }
-      stop = tick(stop, entry);
+      stop = tick(stop);
     }
     const risk = (entry - stop) * g;
     if (!(stop > 0) || !(risk > 0.0001)) return { error: `The stop must be ${g > 0 ? "below" : "above"} the entry for a ${g > 0 ? "Buy" : "Sell"}.` };
-    const target = tick(entry + g * risk * rr, entry), reward = (target - entry) * g;
+    const target = tick(entry + g * risk * rr), reward = (target - entry) * g;
     if (!(target > 0)) return { error: "The target would be below zero: use a smaller ratio or a closer stop." };
     const blocker = levels.filter((l) => -l.dist > (p.cushion_atr || 0) * (atr || 0) && -l.dist < reward).sort((a, b) => b.dist - a.dist)[0] || null;
     return { side, entry, stop, target, risk, reward, rr, why, blocker };
