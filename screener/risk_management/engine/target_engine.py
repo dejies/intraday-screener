@@ -26,7 +26,7 @@ class TargetEngine:
                 if t.price <= 0 or d < ctx.cfg.min_target_atr:
                     bad.append(Rejection(key, f"{t.reason}: {t.price:.2f} is too close to the entry"))
                 elif d > ctx.cfg.max_target_atr:
-                    bad.append(Rejection(key, f"{t.reason}: {t.price:.2f} is {d:.0f} ATR away, out of reach today"))
+                    bad.append(Rejection(key, f"{t.reason}: {t.price:.2f} is {d:.0f} ATR away, out of reach in the time left"))
                 else:
                     good.append(t)
         return good, bad

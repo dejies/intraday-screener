@@ -639,6 +639,9 @@ For a Buy (a Sell is the mirror image), with ATR = the 14-period ATR of 5-min ca
 2. **Stop loss** = that level − 0.25 × ATR. No such level, or *ATR only*: entry − 1.5 × ATR. *My own price*: yours.
 3. **Target** = entry + (entry − stop) × ratio. ⚠ names the first level standing between the entry and the target.
 
+For intraday trades: ⚠ also appears after 14:45 (too late to enter) and when the target is too far for the time left
+before the 15:15 square-off.
+
 Prices are rounded to the stock's own NSE price step (from Dhan's instrument list, e.g. TCS ₹0.10, MARUTI ₹1). A line too far away to fit is named in the chart's title instead.
 The multiples are `STOP_PLAN` in `config.py`: starting values, not tested for profitability. For learning, not advice.
 
@@ -1239,6 +1242,8 @@ RRR, the methods used, a confidence score and a status, right after its *Chg %*.
 - **Valid** needs at least 1:2 (configurable), a stop at most 2% away and no major support / resistance before the target.
   Otherwise the stock is **Invalid**, with the reason: no target is made up. **Pending** = candles or prices missing or old.
   In quiet markets most stocks are Invalid.
+- **Intraday only:** no new levels after 14:45, targets must be reachable before the 15:15 square-off, and a trade still
+  marked as entered then shows *Square off*. Both times are settings.
 - **✓** marks a trade you took: its levels are frozen for the day and the stop never moves away. A note, not an order.
 - **OFF** stops the calculations only; the last levels stay, greyed. Everything else in the app is unaffected.
 
