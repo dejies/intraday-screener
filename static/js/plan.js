@@ -90,6 +90,15 @@
     if (!a.error) $("planManual").value = a.stop.toFixed(2);
   }
 
+  // Intraday: a trade must be opened by `last_entry` and closed by `exit`, with time to reach the target.
+  function timeNote(r) {
+    const d = S.m && S.m.intraday;
+    if (!d) return "";
+    const warn = d.late ? `Too late for a new intraday trade: no entries after ${d.last_entry}, square-off by ${d.exit}.`
+      : S.m.atr > 0 && r.reward / S.m.atr > d.reach_atr ? `The target is ${(r.reward / S.m.atr).toFixed(1)} × ATR away: hard to reach before the ${d.exit} square-off.` : "";
+    return warn ? ` <span class="plan-warn">⚠ ${esc(warn)}</span>` : ` Intraday: square off by ${esc(d.exit)}.`;
+  }
+
   function update() {
     if (!S || !$("planOut")) return;
     const method = $("planMethod").value;
@@ -108,7 +117,7 @@
         + `<span>Target <b class="up" id="planTarget">${fmt(r.target)}</b> ${pct(r.reward)}</span>`
         + `<span>Risk ₹${fmt(r.risk)} · Reward ₹${fmt(r.reward)} per share</span>`;
       $("planWhy").innerHTML = `Stop: ${esc(r.why)}.`
-        + (r.blocker ? ` <span class="plan-warn">⚠ ${esc(cap(r.blocker.name))} ${fmt(r.blocker.price)} is in the way of the target.</span>` : "");
+        + (r.blocker ? ` <span class="plan-warn">⚠ ${esc(cap(r.blocker.name))} ${fmt(r.blocker.price)} is in the way of the target.</span>` : "") + timeNote(r);
       S.plan = r;
     }
     S.onChange($("planLines").checked ? S.plan : null);

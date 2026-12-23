@@ -386,6 +386,9 @@ def _risk_fields(g: str) -> list[dict]:
         F("RISK_MAJOR_LEVEL", "Support / resistance is major from (0-1)", "float", g, min=0.1, max=1,
           help="a major level may not stand between the entry and the target"),
         F("RISK_MAX_STALE_CANDLES", "Candles may be late by (candles)", "int", g, min=0, max=12),
+        F("RISK_LAST_ENTRY", "No new intraday trade after (IST)", "time", g, help="later, every setup is Invalid"),
+        F("RISK_EXIT_TIME", "Square off intraday trades by (IST)", "time", g,
+          help="targets must be reachable in the time left; brokers close intraday positions around 15:15-15:20"),
         F("RISK_NET_COSTS", "Also show the RRR after brokerage, taxes and slippage", "bool", g,
           help="the approximate costs of config.py BACKTEST; for information, the minimum applies to the plain RRR"),
         F("RISK_TRAIL_STOP", "Entered trades: let the stop follow the price", "bool", g,
@@ -577,6 +580,8 @@ def cross_checks(cfg) -> dict[str, str]:
             errs[f"{k}.{first}"] = "at least one weight must be above 0"
     if getattr(cfg, "RISK_MIN_TARGET_ATR", 1) >= getattr(cfg, "RISK_MAX_TARGET_ATR", 12):
         errs["RISK_MAX_TARGET_ATR"] = "must be above the minimum distance"
+    if not "09:15" < getattr(cfg, "RISK_LAST_ENTRY", "14:45") < getattr(cfg, "RISK_EXIT_TIME", "15:15") <= "15:30":
+        errs["RISK_EXIT_TIME"] = "the last entry must be after 09:15 and before the square-off, which is at 15:30 at the latest"
     r = cfg.ALERT_RULES.get("rvol_cross", {})
     if r.get("rearm_below", 0) >= r.get("threshold", 1):
         errs["ALERT_RULES.rvol_cross.rearm_below"] = "must be below the threshold"
@@ -637,7 +642,7 @@ def apply(cfg, changes: dict, defaults: dict, reset: list[str] | None = None) ->
               "SIGNAL_SCANNER_STRONG_SCORE", "SIGNAL_SCANNER_ADX_MIN", "SIGNAL_SCANNER_ADX_STRONG",
               "SIGNAL_SCANNER_RSI_OVERSOLD", "SIGNAL_SCANNER_RSI_LEVEL", "SIGNAL_SCANNER_RSI_OVERBOUGHT",
               "SIGNAL_SCANNER_WEIGHTS", "RISK_STOP_WEIGHTS", "RISK_TARGET_WEIGHTS", "RISK_MIN_TARGET_ATR",
-              "RISK_MAX_TARGET_ATR"):
+              "RISK_MAX_TARGET_ATR", "RISK_LAST_ENTRY", "RISK_EXIT_TIME"):
         if hasattr(cfg, k):
             setattr(trial, k, copy.deepcopy(getattr(cfg, k)))
     for key, v in plan.items():

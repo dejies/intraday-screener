@@ -159,6 +159,15 @@ def test_the_strip_calculates_and_draws_the_lines(app_):
         assert float(page.js("document.getElementById('planEntry').value")) == entry
         page.js("document.getElementById('planLines').click(); 0")
         assert page.js("document.querySelectorAll('.pl').length") == 0 and val("planStop") == stop
+        # intraday: the square-off time, and warnings when it is too late or the target needs more time
+        why = "document.getElementById('planWhy').textContent"
+        assert "square off by 15:15" in page.js(why) or "before the 15:15 square-off" in page.js(why)
+        page.js("fetch('/api/chart/' + encodeURIComponent('%s')).then(r => r.json()).then(d => { window.__d = d; }); 0" % syms[0])
+        page.until("!!window.__d")
+        page.js("__d.plan.intraday.late = true; TradePlan.setChart(__d); 0")
+        assert "Too late for a new intraday trade: no entries after 14:45" in page.js(why)
+        page.js("__d.plan.intraday.late = false; __d.plan.intraday.reach_atr = 0.5; TradePlan.setChart(__d); 0")
+        assert "hard to reach before the 15:15 square-off" in page.js(why)
         # another stock starts from its own price; the ratio is remembered
         page.js(f"ScreenerDetail.open('{syms[1]}'); 0")
         page.until("!!document.getElementById('planStop')")

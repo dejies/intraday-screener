@@ -5,6 +5,7 @@ Every few seconds (at once after a settings change) one cycle:
    candidate (the strategies are long only), otherwise its vote bias: bullish = BUY, bearish = SELL, neutral = none;
 2. measures a stock's candles again only when a new one completed (or a measurement setting changed);
 3. recalculates its levels when the candle, the settings or the direction changed, or the price moved 0.1 ATR;
+   After the last entry time a stock without an entered trade is INVALID: too late for an intraday trade;
 4. publishes the rows that changed, each with a revision number, so the page fetches only those.
 
 It reads what the screener already has (rows, stored candles, feed bars): no Dhan request and no subscription.
@@ -14,8 +15,10 @@ from __future__ import annotations
 import logging
 import threading
 import time as _time
+from dataclasses import replace
 from datetime import datetime, timedelta
 
+from ...intraday_window import reach_atr, window
 from ...signal_scanner.candles import CandleSource, last_complete_start
 from ...signal_scanner.service import MarketData
 from ...ticks import TickSizes
@@ -168,7 +171,7 @@ class RiskManagementService:
                 self._inputs.pop(sym, None)
                 self._structures.pop(sym, None)
                 self.rev += 1
-            self.note = hold or ""
+            self.note = hold or self._too_late(now, cfg) or ""
             self.stats["cycles"] += 1
             self.stats["last_run"] = now.strftime("%Y-%m-%d %H:%M:%S")
             self.stats["cycle_ms"] = round((_time.monotonic() - t0) * 1000)
@@ -188,6 +191,9 @@ class RiskManagementService:
                 lv = self._calculate(sym, Side(trade.side), row, cfg, now, day, target)
                 if lv is not None and lv.stop is not None:
                     trade = self.book.trail(sym, lv.stop) or trade
+            times = window(now, cfg.last_entry, cfg.exit_time)
+            if times is not None and now >= times[1]:       # shown only; the saved trade stays as it is
+                trade = replace(trade, reason=f"intraday: past the square-off time {times[1]:%H:%M}, this trade should be closed")
             with self._lock:
                 if sym in self.book.all():                  # (not ended by the page meanwhile)
                     self._put(trade)
@@ -196,6 +202,9 @@ class RiskManagementService:
         if hold or not price or not price > 0:
             self._inputs.pop(sym, None)
             lv = TradeLevels(sym, TradeStatus.PENDING, hold or "no price yet", side=side.value)
+        elif self._too_late(now, cfg):
+            self._inputs.pop(sym, None)
+            lv = TradeLevels(sym, TradeStatus.INVALID, self._too_late(now, cfg), side=side.value)
         else:
             lv = self._calculate(sym, side, row, cfg, now, day, target)
             if lv is None:
@@ -205,6 +214,13 @@ class RiskManagementService:
                 self._put(lv)
             else:
                 self._inputs.pop(sym, None)
+
+    @staticmethod
+    def _too_late(now: datetime, cfg) -> str | None:
+        times = window(now, cfg.last_entry, cfg.exit_time)
+        if times is None or now <= times[0]:
+            return None
+        return f"too late for a new intraday trade: no entries after {times[0]:%H:%M}, square-off by {times[1]:%H:%M}"
 
     def _calculate(self, sym, side, row, cfg, now, day, target) -> TradeLevels | None:
         """New levels, or None when nothing they depend on changed."""
@@ -223,7 +239,9 @@ class RiskManagementService:
         last = self._inputs.get(sym)
         if (last is not None and last[:3] == (id(s), side, cfg) and abs(price - last[3]) < REPRICE_ATR * s.atr):
             return None
-        lv = self.calculator.calculate(sym, side, price, self.ticks.tick(sym, price), s, cfg)
+        times = window(now, cfg.last_entry, cfg.exit_time)
+        reach = reach_atr(now, times[1], cfg.timeframe, cfg.max_target_atr) if times else cfg.max_target_atr
+        lv = self.calculator.calculate(sym, side, price, self.ticks.tick(sym, price), s, replace(cfg, max_target_atr=reach))
         self._inputs[sym] = (id(s), side, cfg, price)
         with self._lock:
             self.stats["calculated"] += 1

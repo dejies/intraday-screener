@@ -51,6 +51,17 @@ Targets must be 1–12 ATR away. **Level strength** (0–1): previous-day and da
 S1 0.45, R2 / S2 0.4, one swing 0.35. Levels within 0.25 ATR of each other add up (three swings = 0.73). From 0.7 a level is
 **major** and may not stand before a target, unless the price is testing it right now (within 0.3 ATR).
 
+## Intraday rules
+
+The levels are for trades opened and closed the same day.
+
+- **No new trade after 14:45** (`RISK_LAST_ENTRY`): every setup is Invalid from then on.
+- **Square-off by 15:15** (`RISK_EXIT_TIME`): a trade still marked as entered shows *Square off*. The app doesn't close anything;
+  brokers close intraday positions themselves, usually around 15:15-15:20, some for a fee.
+- **Targets need time:** a target may be at most 2 × √(candles left until the square-off) ATR away, and never more than 12.
+  About 12 ATR until 12:15, 9.2 at 13:30 and 4.9 at 14:45 on 5-min candles. A rule of thumb, not a measured probability.
+- Entered trades are forgotten the next day. On a day with other hours both times keep their distance from the close.
+
 ## Automatic selection
 
 Every stop is paired with every target. Pairs below the minimum RRR or blocked by a major level are dropped; the rest score
@@ -103,6 +114,7 @@ stop 850 + 3 = **853.00**; risk 3.00; target 850 − 2.5 × 3 = **842.50**.
 | `RISK_MIN_TARGET_ATR`, `RISK_MAX_TARGET_ATR` | 1, 12 | target distance |
 | `RISK_MAJOR_LEVEL` | 0.7 | raise it to 0.8 to let targets pass a lone day or previous-day extreme |
 | `RISK_MAX_STALE_CANDLES` | 2 | later than this = Pending |
+| `RISK_LAST_ENTRY`, `RISK_EXIT_TIME` | 14:45, 15:15 | see Intraday rules |
 | `RISK_NET_COSTS` | False | also show the RRR after costs (`BACKTEST["costs"]`); for information only |
 | `RISK_TRAIL_STOP` | False | entered trades |
 | `RISK_REFRESH_SECONDS` | 5 | |

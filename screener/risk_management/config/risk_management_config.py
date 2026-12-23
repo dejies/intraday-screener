@@ -46,6 +46,8 @@ class RiskManagementConfig:
     max_target_atr: float = 12.0
     major_level: float = 0.7
     max_stale_candles: int = 2
+    last_entry: str = "14:45"
+    exit_time: str = "15:15"
     net_costs: bool = False
     trail_stop: bool = False
     refresh_seconds: float = 5.0
@@ -92,5 +94,6 @@ class RiskManagementConfig:
         return {"stop_method": self.stop_method, "target_method": self.target_method, "rrr": self.rrr,
                 "min_rrr": self.min_rrr, "max_sl_pct": self.max_sl_pct, "timeframe": self.timeframe,
                 "atr_mult": self.atr_mult, "net_costs": self.net_costs, "trail_stop": self.trail_stop,
+                "last_entry": self.last_entry, "exit_time": self.exit_time,
                 "stop_methods": {AUTO: "Automatic", **STOP_METHODS}, "target_methods": {AUTO: "Automatic", **TARGET_METHODS},
                 "rrr_choices": list(RRR_CHOICES)}

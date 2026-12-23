@@ -17,7 +17,7 @@
 
   // ---------------------------------------------------------------- the table columns
   const get = (r) => S.rows.get(r.symbol);
-  const why = (l) => (l.explanation && l.explanation.length ? l.explanation.join("\n") : l.reason || "") + (l.as_of ? `\nFrom completed candles up to the one starting ${l.as_of.slice(11)}` : "") + (S.active ? "" : "\nINACTIVE: calculated before the module was switched off");
+  const why = (l) => (l.entered && l.reason ? `${l.reason}\n` : "") + (l.explanation && l.explanation.length ? l.explanation.join("\n") : l.reason || "") + (l.as_of ? `\nFrom completed candles up to the one starting ${l.as_of.slice(11)}` : "") + (S.active ? "" : "\nINACTIVE: calculated before the module was switched off");
   const cell = (f) => (r) => {
     const l = get(r);
     if (!l) return '<span class="muted">—</span>';
@@ -31,7 +31,7 @@
     const cls = l.status.toLowerCase();
     const btn = !S.active ? "" : l.entered ? ` <button class="rk-btn" data-risk="exited" data-sym="${esc(l.symbol)}" title="Forget this trade and calculate new levels. Doesn't close a position.">×</button>`
       : l.status === "VALID" ? ` <button class="rk-btn" data-risk="entered" data-sym="${esc(l.symbol)}" title="I took this trade: freeze these levels for today. A note in the dashboard, not an order.">✓</button>` : "";
-    return `${tip(l, l.entered ? "Entered" : cls[0].toUpperCase() + cls.slice(1), `rk-st ${l.entered ? "entered" : cls}`)}${btn}`;
+    return `${tip(l, l.entered ? (l.reason ? "Square off" : "Entered") : cls[0].toUpperCase() + cls.slice(1), `rk-st ${l.entered ? (l.reason ? "invalid" : "entered") : cls}`)}${btn}`;
   };
   const columns = [
     ["Entry", cell((l) => l.side ? tip(l, `<span class="${l.side === "BUY" ? "up" : "down"}">${l.side}</span> ${fix(l.entry)}`) : "—")],

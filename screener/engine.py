@@ -28,6 +28,7 @@ from . import scoring
 from . import strategies as strat
 from . import trade_plan
 from .ticks import TickSizes
+from .intraday_window import reach_atr, window as intraday_window
 from .alerts import AlertCentre, AlertRules, SystemMonitor
 from .candidates import CandidateBook
 from .market_calendar import get_calendar
@@ -111,6 +112,11 @@ def candles_final_to(now: datetime) -> datetime:
         last = cal.session_times(day)
         end = datetime.combine(day, last[1] if last else MARKET_CLOSE) + CANDLES_FINAL_AFTER
     return min(now, end)
+
+
+def days_match(candles: pd.DataFrame, now: datetime) -> bool:
+    """The latest candle is of today: the chart shows the running session, not an earlier one."""
+    return len(candles) > 0 and candles.index[-1].date() == now.date()
 
 
 def chart_timing(now: datetime, interval: int, settle: float = 0.0, speed: float = 1.0) -> dict:
@@ -1791,6 +1797,10 @@ class ScreenerEngine:
         plan = trade_plan.measurements(df5, now, cfg, row)
         if plan is not None:
             self.ticks.load()                              # (only re-read when the list changed)
+            times = intraday_window(now, cfg.RISK_LAST_ENTRY, cfg.RISK_EXIT_TIME)
+            if times is not None and days_match(df5, now):
+                plan["intraday"] = {"last_entry": times[0].strftime("%H:%M"), "exit": times[1].strftime("%H:%M"),
+                                    "late": now > times[0], "reach_atr": round(reach_atr(now, times[1], 5, 99), 1)}
             plan["tick"] = self.ticks.listed(sym)          # None: the page uses NSE's bands for the price typed
         data = _clean({"symbol": sym, "interval": interval, "candles": rows, "series": out_series, "levels": levels,
                        "plan": plan,

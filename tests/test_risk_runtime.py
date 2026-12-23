@@ -1,7 +1,7 @@
 """The levels inside the running screener: the worker, ON / OFF, settings while it works, the API and the dashboard."""
 import threading
 import time
-from datetime import timedelta
+from datetime import date, timedelta
 from types import SimpleNamespace
 
 import pandas as pd
@@ -24,6 +24,9 @@ from screener.store import MarketStore
 from tests.risk_helpers import path, session, yesterday
 from tests.test_signal_lifecycle import Page, browser_binary, free_port, wait_for
 from tests.test_signal_scanner import FakeEngine, at, ns
+
+
+DAY_OFF = date(2026, 12, 19)                                  # a Saturday
 
 
 class Source:
@@ -139,6 +142,42 @@ def test_settings_changed_in_the_middle_of_a_calculation_never_mix(tmp_path):
     assert row(svc) is None                                    # made with the old settings: not published
     svc.cycle()
     assert row(svc)["sl_method"] == "ATR" and row(svc)["target_method"] == "Risk-Reward"
+
+
+# ---------------------------------------------------------------- intraday
+def test_no_new_trade_after_the_last_entry_and_square_off_for_an_entered_one(tmp_path):
+    svc, eng, src = service(tmp_path, now="14:45")
+    src.df = pd.concat([yesterday(), session(path((0, 100), (55, 100.2), (60, 102), (62, 101.6), (74, 104)))])
+    svc.cycle()
+    assert row(svc)["status"] == "VALID" and "too late" not in svc.status()["note"]
+    stop = svc.enter("AAA")["stop"]
+    eng.row("BBB")["bias"] = "bullish"
+    eng.clock["t"] = at("14:46")
+    svc.cycle()
+    late = row(svc, "BBB")
+    assert late["status"] == "INVALID" and "no entries after 14:45" in late["reason"] and late["target1"] is None
+    assert row(svc)["entered"] and not row(svc)["reason"] and "too late" in svc.status()["note"]
+    eng.clock["t"] = at("15:15")
+    svc.cycle()
+    assert "should be closed" in row(svc)["reason"] and row(svc)["stop"] == stop
+    svc.apply_config(RiskManagementConfig(enabled=True, last_entry="15:20", exit_time="15:25"))      # the times are settings
+    svc.cycle()
+    assert "too late" not in row(svc, "BBB")["reason"] and not row(svc)["reason"]
+
+
+def test_targets_must_fit_the_time_left():
+    from screener.intraday_window import reach_atr, window
+    last, out = window(at("10:00"))
+    assert (last, out) == (at("14:45"), at("15:15")) and window(at("10:00", DAY_OFF)) is None
+    assert [round(reach_atr(at(t), out, 5, 12), 1) for t in ("10:00", "13:30", "14:45", "15:14")] == [12, 9.2, 4.9, 2.0]
+    assert reach_atr(at("13:30"), out, 15, 12) < reach_atr(at("13:30"), out, 5, 12)
+
+
+def test_a_special_session_keeps_its_distance_from_the_close(monkeypatch):
+    from datetime import time as clock
+    from screener import intraday_window
+    monkeypatch.setattr(intraday_window, "get_calendar", lambda: SimpleNamespace(session_times=lambda d: (clock(18, 0), clock(19, 0))))
+    assert intraday_window.window(at("18:05")) == (at("18:15"), at("18:45"))
 
 
 # ---------------------------------------------------------------- entered trades
@@ -263,7 +302,7 @@ def test_api_refuses_what_it_should(world):
     assert api.post("/api/risk/enable", content="x").status_code == 415
     assert api.post("/api/risk/explode", json={}).status_code == 404
     assert api.post("/api/risk/config", json={"changes": {"MIN_PRICE": 1}}).status_code == 400
-    for bad in ({"RISK_ATR_MULT": 9}, {"RISK_ATR_MULT": 0.1}, {"RISK_STOP_METHOD": "guess"}, {"RISK_RRR": 7}, {"RISK_MIN_TARGET_ATR": 9, "RISK_MAX_TARGET_ATR": 5},
+    for bad in ({"RISK_ATR_MULT": 9}, {"RISK_ATR_MULT": 0.1}, {"RISK_STOP_METHOD": "guess"}, {"RISK_RRR": 7}, {"RISK_LAST_ENTRY": "15:20"}, {"RISK_EXIT_TIME": "16:00"}, {"RISK_MIN_TARGET_ATR": 9, "RISK_MAX_TARGET_ATR": 5},
                 {f"RISK_STOP_WEIGHTS.{k}": 0 for k in ("swing", "atr", "vwap", "ema", "breakout")}):
         assert api.post("/api/risk/config", json={"changes": bad}).status_code == 422, bad
     assert api.post("/api/risk/entered", json={"symbol": world.syms[0]}).status_code == 409      # OFF
