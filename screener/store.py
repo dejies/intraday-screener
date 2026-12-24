@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pandas as pd
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 DAILY = "D"
 
 SCHEMA = """
@@ -183,7 +183,7 @@ CREATE TABLE IF NOT EXISTS backtest_runs (
     backtest_json TEXT,                 -- exits, sizing, costs used
     summary_json TEXT                   -- per variant / strategy / sample metrics and breakdowns
 );
-CREATE TABLE IF NOT EXISTS news (               -- v8: the dashboard's World news tab (screener/news.py)
+CREATE TABLE IF NOT EXISTS news (               -- v8: the news articles (screener/news.py)
     link         TEXT PRIMARY KEY,
     title        TEXT NOT NULL,
     summary      TEXT,
@@ -195,8 +195,95 @@ CREATE TABLE IF NOT EXISTS news (               -- v8: the dashboard's World new
     themes       TEXT,                            -- JSON list
     regions      TEXT,                            -- JSON list
     official     INTEGER NOT NULL DEFAULT 0
+    -- v12 adds (see _migrate): published_utc, dated (0 = the feed gave no time: first seen then), content_hash,
+    -- updated_at (the publisher changed it), dup_of (the same headline came first from this link)
 );
 CREATE INDEX IF NOT EXISTS news_by_time ON news (published_at);
+
+-- v12: News Intelligence (screener/news_intelligence/). Its times are UTC ('...Z'); the dashboard shows IST.
+CREATE TABLE IF NOT EXISTS news_sources (        -- how each feed is doing (the list itself: config.py + news_sources.json)
+    name            TEXT PRIMARY KEY,
+    base_url        TEXT,
+    feed_url        TEXT,
+    source_type     TEXT,                        -- rss | google_news | official
+    enabled         INTEGER,
+    last_checked_at TEXT,
+    last_success_at TEXT,
+    status          TEXT,                        -- ok | unchanged | error text
+    failures        INTEGER NOT NULL DEFAULT 0,  -- in a row: the wait doubles with each
+    etag            TEXT,
+    last_modified   TEXT
+);
+CREATE TABLE IF NOT EXISTS news_events (         -- one real-world event, however many articles report it
+    id            INTEGER PRIMARY KEY,
+    event_title   TEXT NOT NULL,
+    event_description TEXT,
+    event_category TEXT,                         -- JSON list
+    event_type    TEXT,
+    event_date    TEXT,                          -- first published (UTC)
+    event_status  TEXT,                          -- confirmed | proposed | expected | rumour | speculation | analyst | historical ...
+    evidence      TEXT,                          -- official | reported | unverified
+    impact        TEXT,
+    scope         TEXT,                          -- company | sector | market | global
+    region        TEXT,                          -- India | Global
+    priority      TEXT,
+    confidence    INTEGER,                       -- how sure the rules are about what happened, 0-100
+    themes        TEXT,                          -- JSON list of theme ids
+    entities      TEXT,                          -- JSON
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT,
+    expires_at    TEXT
+);
+CREATE INDEX IF NOT EXISTS news_events_by_date ON news_events (event_date);
+CREATE TABLE IF NOT EXISTS news_event_articles (
+    link      TEXT PRIMARY KEY,                  -- news.link: an article belongs to one event
+    event_id  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS news_event_articles_by_event ON news_event_articles (event_id);
+CREATE TABLE IF NOT EXISTS news_stock_mapping (
+    id                INTEGER PRIMARY KEY,
+    event_id          INTEGER NOT NULL,
+    symbol            TEXT NOT NULL,
+    relationship_type TEXT NOT NULL,
+    direct            INTEGER NOT NULL,
+    named             INTEGER NOT NULL,          -- 1 = the news names it; 0 = inferred from its business
+    relevance_score   INTEGER,
+    components        TEXT,                      -- JSON: points per part of the score
+    explanation       TEXT,
+    sentiment         TEXT,
+    market_status     TEXT,
+    market_detail     TEXT,                      -- JSON
+    UNIQUE (event_id, symbol)
+);
+CREATE TABLE IF NOT EXISTS news_alerts (
+    id            INTEGER PRIMARY KEY,
+    event_id      INTEGER NOT NULL UNIQUE,       -- one alert per event, never one per article
+    symbol        TEXT,                          -- its most relevant stock (all of them: news_stock_mapping)
+    priority      TEXT,
+    alert_message TEXT,
+    market_confirmation_status TEXT,
+    is_read       INTEGER NOT NULL DEFAULT 0,
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT,
+    read_at       TEXT,
+    cleared_at    TEXT
+);
+CREATE INDEX IF NOT EXISTS news_alerts_unread ON news_alerts (is_read, cleared_at);
+CREATE TABLE IF NOT EXISTS company_profiles (    -- what company_relationships.json says about a listed company
+    symbol     TEXT PRIMARY KEY,
+    profile    TEXT NOT NULL,                    -- JSON: aliases, subsidiaries, joint_ventures, parent, brands, products ...
+    updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS company_relationships (
+    symbol            TEXT NOT NULL,
+    theme             TEXT NOT NULL,
+    relationship_type TEXT NOT NULL,
+    direct            INTEGER NOT NULL,
+    strength          REAL NOT NULL,
+    effect            INTEGER NOT NULL,          -- +1 gains when the theme's news is good (or its price rises), -1 loses
+    note              TEXT,
+    PRIMARY KEY (symbol, theme)
+);
 
 CREATE TABLE IF NOT EXISTS watch_signals (      -- v9: Breakout watch signals and what followed (screener/watch.py)
     id               INTEGER PRIMARY KEY,
@@ -343,6 +430,11 @@ class MarketStore:
                           ("acknowledged_at", "TEXT")):
             if name not in cols:
                 self.conn.execute(f"ALTER TABLE alerts ADD COLUMN {name} {ddl}")
+        have = {r[1] for r in self.conn.execute("PRAGMA table_info(news)")}
+        for name, ddl in (("published_utc", "TEXT"), ("dated", "INTEGER NOT NULL DEFAULT 1"), ("content_hash", "TEXT"),
+                          ("updated_at", "TEXT"), ("dup_of", "TEXT")):
+            if name not in have:                           # v11 -> v12
+                self.conn.execute(f"ALTER TABLE news ADD COLUMN {name} {ddl}")
         self.conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS alerts_by_key ON alerts (alert_key)")
         # pre-v6 rows (breakout / Bar RVOL alerts): the same defaults the alert centre uses
         self.conn.execute("UPDATE alerts SET severity = CASE WHEN kind = 'breakout' AND confirmed = 1 THEN 'HIGH' "
@@ -700,11 +792,13 @@ class MarketStore:
     def save_news(self, items: list[dict]) -> int:
         rows = [(i["link"], i["title"], i.get("summary"), i.get("source"), i.get("feed"), i.get("group"), i["published"],
                  i.get("fetched_at"), json.dumps(i.get("themes") or []), json.dumps(i.get("regions") or []),
-                 int(bool(i.get("official")))) for i in items]
+                 int(bool(i.get("official"))), i.get("published_utc"), int(i.get("dated", True)), i.get("hash"),
+                 i.get("updated_at"), i.get("dup_of")) for i in items]
         with self._lock, self.conn:
             cur = self.conn.executemany(
-                "INSERT OR IGNORE INTO news (link, title, summary, source, feed, grp, published_at, fetched_at, themes, "
-                "regions, official) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+                "INSERT OR REPLACE INTO news (link, title, summary, source, feed, grp, published_at, fetched_at, themes, "
+                "regions, official, published_utc, dated, content_hash, updated_at, dup_of) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
         return cur.rowcount
 
     def load_news(self, since: str) -> list[dict]:
@@ -713,7 +807,19 @@ class MarketStore:
         return [{"link": r["link"], "title": r["title"], "summary": r["summary"] or "", "source": r["source"], "feed": r["feed"],
                  "group": r["grp"], "published": r["published_at"], "fetched_at": r["fetched_at"],
                  "themes": json.loads(r["themes"] or "[]"), "regions": json.loads(r["regions"] or "[]"),
-                 "official": bool(r["official"])} for r in rows]
+                 "official": bool(r["official"]), "published_utc": r["published_utc"], "dated": bool(r["dated"]),
+                 "hash": r["content_hash"], "updated_at": r["updated_at"], "dup_of": r["dup_of"]} for r in rows]
+
+    def save_news_sources(self, rows: list[dict]) -> None:
+        cols = ("name", "base_url", "feed_url", "source_type", "enabled", "last_checked_at", "last_success_at", "status",
+                "failures", "etag", "last_modified")
+        with self._lock, self.conn:
+            self.conn.executemany(f"INSERT OR REPLACE INTO news_sources ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                                  [tuple(r.get(c) for c in cols) for r in rows])
+
+    def load_news_sources(self) -> dict[str, dict]:
+        with self._lock:
+            return {r["name"]: dict(r) for r in self.conn.execute("SELECT * FROM news_sources")}
 
     def prune_news(self, before: str) -> int:
         with self._lock, self.conn:

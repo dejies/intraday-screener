@@ -859,25 +859,19 @@
     }
     const ordered = Object.values(META).sort((a, b) => a.order - b.order);
     const tabs = [["all", "All candidates"], ...ordered.filter((m) => m.enabled).map((m) => [m.short, m.name]),
-      ["votes", "Bullish / Bearish (votes)"], ...(s.watch ? [["watch", "Breakout watch"]] : []),
-      ...(s.news ? [["news", "World news"]] : [])];
-    if (s.news) counts.news = s.news.count;
+      ["votes", "Bullish / Bearish (votes)"], ...(s.watch ? [["watch", "Breakout watch"]] : [])];
     if (s.watch) counts.watch = s.watch.count;
     if (!tabs.some(([k]) => k === TAB)) TAB = "all";
     const tabHtml = tabs.map(([k, name]) => `<button role="tab" data-tab="${k}" aria-selected="${k === TAB}">${esc(name)}${k === "votes" ? "" : `<span class="n">${counts[k] || 0}</span>`}</button>`).join("");
     if ($("tabs")._html !== tabHtml) { $("tabs").innerHTML = tabHtml; $("tabs")._html = tabHtml; }
-    const votes = TAB === "votes", newsTab = TAB === "news", watchTab = TAB === "watch";
-    $("votesGrid").hidden = !votes; $("candWrap").hidden = votes || newsTab || watchTab;
-    $("candLogPanel").hidden = votes || newsTab || watchTab;
-    $("rowFilters").hidden = newsTab || watchTab;         // the table filters don't apply to these tabs
-    if (window.NewsTab) {
-      if (newsTab) { window.NewsTab.show($("newsTab")); window.NewsTab.updated(s.news && s.news.updated); } else window.NewsTab.hide();
-    }
+    const votes = TAB === "votes", watchTab = TAB === "watch";
+    $("votesGrid").hidden = !votes; $("candWrap").hidden = votes || watchTab;
+    $("candLogPanel").hidden = votes || watchTab;
+    $("rowFilters").hidden = watchTab;                    // the table filters don't apply to this tab
     if (window.WatchTab) {
       if (watchTab) { window.WatchTab.show($("watchTab")); window.WatchTab.updated(s.watch); } else window.WatchTab.hide();
     }
     if (watchTab) { $("tabNote").textContent = "A heads-up before a possible breakout: stocks coiling under or pressing a resistance level, and how often a breakout followed. Not a buy signal."; return; }
-    if (newsTab) { $("tabNote").textContent = "Economic news from public feeds, updated on a schedule. Headlines open on the publisher's site."; return; }
     if (votes) { $("tabNote").textContent = "The original view: bullish/bearish by directional votes (score out of " + SCORE_MAX + ")."; return; }
     const key = keyOf(TAB);
     $("tabNote").innerHTML = TAB === "all"
@@ -1280,6 +1274,7 @@
     renderAll(s);
     ingestAlerts(s);
     if (window.AnnounceWindow) window.AnnounceWindow.updated(s.announce || null);
+    if (window.NewsWindow) window.NewsWindow.updated(s.news);
     const mwOn = !!s.mywatch;                                  // the ☆ buttons show only when the server has it
     if (window.MY_WATCHLIST_ON !== mwOn) { window.MY_WATCHLIST_ON = mwOn; renderDetailStar(); }
     if (window.MyWatchlist) window.MyWatchlist.updated(s.mywatch || null);

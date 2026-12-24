@@ -1,7 +1,7 @@
 // Floating violet "My watchlist" window (screener/mywatchlist.py): your own stocks, separate from watchlist.csv, as rows
 // with the screener's indicators (the same cells as the main tables, live with every push: app.js draws them). The 📢
 // link next to a symbol opens that stock's news in its own window: its NSE filings (any that isn't routine) and the
-// World news headlines that name it. The push carries a brief (your symbols, unread count, newest item); a new item
+// headlines of the news feeds that name it. The push carries a brief (your symbols, unread count, newest item); a new item
 // flashes the window, plays its own chime and opens the news. Stocks are added with the ☆ on a stock's chart panel or
 // an Announcements card, or with the box here. W opens / closes it. Both windows are dragged by their title bars
 // (floatwin.js); one left in the top half of the screen opens downwards.

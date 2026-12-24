@@ -25,7 +25,7 @@ GATES = {
     "sector_leaders": ["SECTOR_RS", "STOCK_VS_SECTOR", "SECTOR_TOP_PCT", "CUM_RVOL", "ABOVE_VWAP", "EMA9_GT_EMA20"],
 }
 GROUPS = ["Universe and session", "Strategies", "Setup score", "Hard filters and votes", "Indicators and timeframes",
-          "Candidates", "Alerts", "Refresh intervals", "Access token", "Dashboard", "World news", "Breakout watch",
+          "Candidates", "Alerts", "Refresh intervals", "Access token", "Dashboard", "News", "Breakout watch",
           "Announcements", "Stock list", "Dhan request limits and history backfill", "Signal scanner",
           "Stop-loss and target levels"]
 
@@ -205,11 +205,31 @@ def _fields() -> list[dict]:
         F("TABLE_CHG_PCT_MAX", "Tables: change % today to (blank = no limit)", "float", GROUPS[9], min=-100, max=100,
           nullable=True),
 
-        F("NEWS_ENABLED", "Fetch economic news for the World news tab", "bool", GROUPS[10], restart=True),
-        F("NEWS_FETCH_TIMES", "News update times (IST, every day)", "times", GROUPS[10], max_items=24,
-          help="comma-separated HH:MM; the tab also has Refresh now"),
-        F("NEWS_SOURCES", "News sources", "multi", GROUPS[10], options=[f["name"] for f in _news_feeds()]),
+        F("NEWS_ENABLED", "News Intelligence ON", "bool", GROUPS[10],
+          help="collects, analyses and alerts; also the switch in the News window. Unread alerts stay when it is off"),
+        F("NEWS_POLL_MINUTES", "Check the news every (min, 0 = only at the times below)", "float", GROUPS[10], min=0, max=720),
+        F("NEWS_FETCH_TIMES", "News update times (IST), when the interval is 0", "times", GROUPS[10], max_items=24),
+        F("NEWS_SOURCES", "News sources", "multi", GROUPS[10], options=[f["name"] for f in _news_feeds()],
+          help="add your own feeds in news_sources.json"),
         F("NEWS_KEEP_DAYS", "Keep news for (days)", "int", GROUPS[10], min=1, max=30),
+        F("NEWS_ALERT_MIN_PRIORITY", "Alert from priority", "choice", GROUPS[10], options=["critical", "high", "medium", "low"]),
+        F("NEWS_ALERT_MIN_RELEVANCE", "Alert when the top stock's relevance is at least", "int", GROUPS[10], min=0, max=100,
+          help="relevance = how much the news concerns the stock, not the chance that it rises"),
+        F("NEWS_ALERT_MAX_AGE_HOURS", "No alert for news older than (h)", "float", GROUPS[10], min=0.5, max=72),
+        F("NEWS_CRITICAL_VALUE_CR", "Critical: confirmed contracts and policies from (₹ crore)", "float", GROUPS[10], min=1, max=1e7),
+        F("NEWS_HIGH_VALUE_CR", "High: from (₹ crore)", "float", GROUPS[10], min=1, max=1e7),
+        F("NEWS_SHOW_MIN_RELEVANCE", "List stocks from relevance", "int", GROUPS[10], min=0, max=100),
+        F("NEWS_MAX_STOCKS", "Stocks per event at most", "int", GROUPS[10], min=1, max=30),
+        F("NEWS_READ_POLICY", "Alerts count as read", "choice", GROUPS[10], options=["open", "manual"],
+          help="open = when you open the News window; manual = only with Mark read"),
+        F("NEWS_ICON_PLACE", "News icon", "choice", GROUPS[10], options=["header", "left", "right"],
+          help="in the header, or floating at the left / right edge of the screen"),
+        F("NEWS_CONFIRM_SECONDS", "Check the market's reaction every (s)", "float", GROUPS[10], min=5, max=600),
+        F("NEWS_CONFIRM_MIN_MOVE_PCT", "A reaction: price move of at least (%)", "float", GROUPS[10], min=0.1, max=10),
+        F("NEWS_CONFIRM_MIN_RVOL", "Unusual volume from (× usual)", "float", GROUPS[10], min=1, max=20),
+        *[F(f"NEWS_RELEVANCE_WEIGHTS.{k}", f"Relevance weight: {n}", "int", GROUPS[10], min=0, max=100) for k, n in (
+            ("business", "direct business relevance"), ("company", "company-specific relationship"), ("event", "event significance"),
+            ("financial", "financial impact potential"), ("source", "source credibility"), ("freshness", "freshness"))],
 
         F("WATCH_ENABLED", "Look for stocks coiling under / pressing a level", "bool", GROUPS[11],
           help="a heads-up before a possible breakout, measured: the Breakout watch tab shows how often one followed"),
@@ -578,6 +598,10 @@ def cross_checks(cfg) -> dict[str, str]:
     for k, first in (("RISK_STOP_WEIGHTS", "swing"), ("RISK_TARGET_WEIGHTS", "support_resistance")):
         if hasattr(cfg, k) and sum((getattr(cfg, k) or {}).values()) <= 0:
             errs[f"{k}.{first}"] = "at least one weight must be above 0"
+    if sum((getattr(cfg, "NEWS_RELEVANCE_WEIGHTS", None) or {"x": 1}).values()) <= 0:
+        errs["NEWS_RELEVANCE_WEIGHTS.business"] = "at least one weight must be above 0"
+    if getattr(cfg, "NEWS_HIGH_VALUE_CR", 250) > getattr(cfg, "NEWS_CRITICAL_VALUE_CR", 1000):
+        errs["NEWS_HIGH_VALUE_CR"] = "can't be above the critical amount"
     if getattr(cfg, "RISK_MIN_TARGET_ATR", 1) >= getattr(cfg, "RISK_MAX_TARGET_ATR", 12):
         errs["RISK_MAX_TARGET_ATR"] = "must be above the minimum distance"
     if not "09:15" < getattr(cfg, "RISK_LAST_ENTRY", "14:45") < getattr(cfg, "RISK_EXIT_TIME", "15:15") <= "15:30":
@@ -642,7 +666,8 @@ def apply(cfg, changes: dict, defaults: dict, reset: list[str] | None = None) ->
               "SIGNAL_SCANNER_STRONG_SCORE", "SIGNAL_SCANNER_ADX_MIN", "SIGNAL_SCANNER_ADX_STRONG",
               "SIGNAL_SCANNER_RSI_OVERSOLD", "SIGNAL_SCANNER_RSI_LEVEL", "SIGNAL_SCANNER_RSI_OVERBOUGHT",
               "SIGNAL_SCANNER_WEIGHTS", "RISK_STOP_WEIGHTS", "RISK_TARGET_WEIGHTS", "RISK_MIN_TARGET_ATR",
-              "RISK_MAX_TARGET_ATR", "RISK_LAST_ENTRY", "RISK_EXIT_TIME"):
+              "RISK_MAX_TARGET_ATR", "RISK_LAST_ENTRY", "RISK_EXIT_TIME",
+              "NEWS_RELEVANCE_WEIGHTS", "NEWS_CRITICAL_VALUE_CR", "NEWS_HIGH_VALUE_CR"):
         if hasattr(cfg, k):
             setattr(trial, k, copy.deepcopy(getattr(cfg, k)))
     for key, v in plan.items():

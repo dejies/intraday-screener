@@ -166,7 +166,7 @@ def page_version(static_dir: Path, max_age: float = 5.0) -> str:
 
 def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] = None,
                settings_defaults: Optional[dict] = None, tokens=None, news=None, announce=None, stocklist=None,
-               backfill=None, budget=None, mywatch=None, scanner=None, risk=None):
+               backfill=None, budget=None, mywatch=None, scanner=None, risk=None, newsintel=None):
     """FastAPI app: static dashboard, JSON API, and /ws for incremental pushes.
 
     Local-only safety: requests must name a local Host (stops DNS-rebinding pages), POST bodies must
@@ -282,7 +282,7 @@ def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] =
     def news_view(hours: float = 24):
         """Stories of the last `hours` (World, India, India markets), feed status and the schedule."""
         if news is None:
-            return {"available": False, "reason": "news is switched off (Settings → World news)"}
+            return {"available": False, "reason": "news isn't available"}
         return news.view(max(1.0, min(hours, 24 * 30)))
 
     @app.post("/api/news/refresh")
@@ -526,6 +526,8 @@ def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] =
             await run_in_threadpool(scanner.config_changed)   # the scanner follows (restarting itself if needed)
         if risk is not None and any(k.startswith("RISK_") for k in res["applied"] + res["restart"]):
             await run_in_threadpool(risk.config_changed)
+        if newsintel is not None and any(k.startswith("NEWS_") for k in res["applied"] + res["restart"]):
+            await run_in_threadpool(newsintel.config_changed)
         return res
 
     def apply_and_save(changes: dict, reset: Optional[list] = None) -> dict:
@@ -554,6 +556,10 @@ def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] =
         if hasattr(scanner, "persist_with"):           # its ON / OFF switch is saved like any other setting
             scanner.persist_with(lambda on: apply_and_save({"SIGNAL_SCANNER_ENABLED": bool(on)}))
 
+    if newsintel is not None:                          # News Intelligence (screener/news_intelligence/): a plugin
+        from screener.news_intelligence.api import router as news_router
+        app.include_router(news_router(newsintel, apply_settings=apply_and_save))
+        newsintel.persist_with(lambda on: apply_and_save({"NEWS_ENABLED": bool(on)}))
     if risk is not None:                               # Stop-loss and target levels (screener/risk_management/): a plugin
         from screener.risk_management.api import router as risk_router
         app.include_router(risk_router(risk, apply_settings=apply_and_save))
@@ -720,11 +726,8 @@ def main() -> None:
                               feed=getattr(engine, "feed", None), engine=engine, also_update=[config],
                               add_secret=logs.add_secret)
         engine.token_status = tokens.status
-    news = None
-    if getattr(cfg, "NEWS_ENABLED", False):        # World news tab (screener/news.py): public RSS, not Dhan
-        from screener.news import NewsManager
-        news = NewsManager(cfg, store=store)
-        engine.news_status = news.brief
+    from screener.news import NewsManager           # the news collector: public RSS, not Dhan (started by News Intelligence)
+    news = NewsManager(cfg, store=store)
     announce = None
     if getattr(cfg, "ANNOUNCE_ENABLED", False):    # Announcements window (screener/announcements.py): NSE's public RSS
         from screener.announcements import AnnouncementManager, Listing
@@ -737,6 +740,9 @@ def main() -> None:
                           listing=announce.listing if announce is not None else Listing.from_csv(config.WATCHLIST_FILE),
                           announce=announce, news=news, price_fn=engine.price_info)
     engine.mywatch_status = mywatch.brief
+    from screener.news_intelligence import NewsIntelligencePlugin
+    newsintel = NewsIntelligencePlugin(engine, cfg, news, listing=mywatch.listing, announce=announce, store=store)
+    engine.news_status = newsintel.brief
     stocklist = None
     if not args.demo and store is not None:     # daily stock-list update (screener/stocklist.py): NSE + Dhan lists
         from screener.stocklist import StockListUpdater
@@ -748,8 +754,9 @@ def main() -> None:
             symbols = load_watchlist(config.WATCHLIST_FILE) if own_csv else list(engine.symbols)
             meta = load_watchlist_meta(wl_path) or load_watchlist_meta(config.WATCHLIST_FILE)
             out = engine.reload_universe(symbols, meta)
+            from screener.announcements import Listing
+            newsintel.set_listing(Listing.from_csv(config.WATCHLIST_FILE))
             if announce is not None:
-                from screener.announcements import Listing
                 announce.set_listing(Listing.from_csv(config.WATCHLIST_FILE))
             return out
 
@@ -794,8 +801,6 @@ def main() -> None:
     threading.Thread(target=engine.run_forever, args=(stop,), daemon=True, name="screener").start()
     if tokens is not None:
         tokens.start(stop)
-    if news is not None:
-        news.start(stop)
     if announce is not None:
         announce.start(stop)
     if stocklist is not None:
@@ -811,9 +816,10 @@ def main() -> None:
     try:
         import uvicorn
         app = create_app(engine, cfg, settings_path, defaults, tokens=tokens, news=news, announce=announce,
-                         stocklist=stocklist, backfill=backfill, budget=budget, mywatch=mywatch, scanner=scanner, risk=risk)
+                         stocklist=stocklist, backfill=backfill, budget=budget, mywatch=mywatch, scanner=scanner, risk=risk, newsintel=newsintel)
         threading.Timer(3.0, scanner.start_if_enabled).start()   # left ON last time: it starts on its own
         threading.Timer(4.0, risk.start_if_enabled).start()
+        threading.Timer(2.0, newsintel.start_if_enabled).start()
         uvicorn.run(app, host=cfg.HOST, port=args.port, log_level="warning", ws_max_size=1 << 20,
                     log_config=None)                 # use our logging: JSON file, redaction
     finally:
@@ -827,6 +833,10 @@ def main() -> None:
             scanner.shutdown()                  # its worker only; ON / OFF stays as saved
         except Exception:
             log.exception("Signal scanner shutdown failed")
+        try:
+            newsintel.shutdown()
+        except Exception:
+            log.exception("News intelligence shutdown failed")
         try:
             risk.shutdown()
         except Exception:

@@ -54,36 +54,80 @@ TOKEN_RENEW_RETRY_MINUTES = 5           # after a failed renewal, try again this
 TOKEN_VALIDITY_HOURS = 24               # Dhan's token lifetime (used when the token has no "issued at")
 TOKEN_RENEW_URL = "https://api.dhan.co/v2/RenewToken"
 
-# --- World news tab (screener/news.py) -------------------------------------------
-# Public RSS feeds, fetched at these IST times every day (and by "Refresh now"); only the headline, time,
-# the publisher's short summary and the link are shown. "group" picks the section: World, India, or
-# India markets (its own section). Google News searches give Moneycontrol, whose own RSS stopped in 2024.
-NEWS_ENABLED = True
+# --- News: the collector (screener/news.py) and News Intelligence (screener/news_intelligence/) --------------
+# Public RSS feeds; only the headline, time, the publisher's short summary and the link are read. "group": World,
+# India or India markets. "interval_min": this feed less often than NEWS_POLL_MINUTES. Sites without a usable feed of
+# their own come through Google News searches (every 15 min: Google refuses more). More feeds: news_sources.json.
+NEWS_ENABLED = True             # collecting, analysing and alerting; switchable while the app runs
+NEWS_POLL_MINUTES = 5           # 0 = only at NEWS_FETCH_TIMES
 NEWS_FETCH_TIMES = ("06:00", "08:00", "10:00", "12:00", "14:00", "18:00", "20:00", "22:00")
 NEWS_KEEP_DAYS = 3
+NEWS_SOURCES_FILE = ROOT / "news_sources.json"              # your own feeds (see docs/news-intelligence.md)
+NEWS_COMPANIES_FILE = ROOT / "company_relationships.json"   # themes and which listed companies are exposed to them
 _GN = "https://news.google.com/rss/search?hl=en-IN&gl=IN&ceid=IN:en&q="
+
+
+def _google(name: str, group: str, query: str, **kw) -> dict:
+    return {"name": name, "group": group, "url": _GN + query, "google": True, "interval_min": 15, **kw}
+
+
 NEWS_FEEDS = [
-    {"name": "CNBC Economy", "group": "World", "url": "https://www.cnbc.com/id/20910258/device/rss/rss.html"},
-    {"name": "CNBC World", "group": "World", "url": "https://www.cnbc.com/id/100727362/device/rss/rss.html"},
-    {"name": "BBC Business", "group": "World", "url": "https://feeds.bbci.co.uk/news/business/rss.xml"},
-    {"name": "Al Jazeera", "group": "World", "url": "https://www.aljazeera.com/xml/rss/all.xml",
-     "link_contains": "/economy/"},                      # its only feed covers everything: keep the economy section
-    {"name": "Google News: world economy", "group": "World", "url": _GN + "world+economy", "google": True},
+    # India
+    {"name": "Trade Brains", "group": "India", "url": "https://tradebrains.in/feed/"},
+    _google("Upstox", "India", "site:upstox.com/news+when:1d", publisher_is_feed=True),
+    _google("Moneycontrol", "India", "site:moneycontrol.com/news/business/economy+when:1d", publisher_is_feed=True),
     {"name": "Economic Times", "group": "India", "url": "https://economictimes.indiatimes.com/news/economy/rssfeeds/1373380680.cms"},
+    {"name": "ET Industry", "group": "India", "url": "https://economictimes.indiatimes.com/industry/rssfeeds/13352306.cms"},
     {"name": "ET Markets", "group": "India", "url": "https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms"},
     {"name": "Mint", "group": "India", "url": "https://www.livemint.com/rss/economy"},
+    {"name": "Mint Companies", "group": "India", "url": "https://www.livemint.com/rss/companies"},
+    {"name": "Mint Industry", "group": "India", "url": "https://www.livemint.com/rss/industry"},
     {"name": "Business Standard", "group": "India", "url": "https://www.business-standard.com/rss/economy-102.rss"},
-    {"name": "Moneycontrol", "group": "India", "google": True, "publisher_is_feed": True,
-     "url": _GN + "site:moneycontrol.com/news/business/economy+when:1d"},
+    {"name": "BS Companies", "group": "India", "url": "https://www.business-standard.com/rss/companies-101.rss"},
+    {"name": "BS Industry", "group": "India", "url": "https://www.business-standard.com/rss/industry-217.rss"},
+    {"name": "CNBC-TV18", "group": "India", "url": "https://www.cnbctv18.com/commonfeeds/v1/cne/rss/business.xml"},
+    _google("Financial Express", "India", "site:financialexpress.com+when:1d", publisher_is_feed=True),
+    {"name": "Business Upturn", "group": "India", "url": "https://www.businessupturn.com/feed/"},
+    {"name": "NDTV Profit", "group": "India", "url": "https://www.ndtvprofit.com/stories.rss"},
+    # official
+    {"name": "DD India", "group": "India", "url": "https://ddindia.co.in/feed/"},
+    _google("PIB", "India", "site:pib.gov.in+when:1d", publisher_is_feed=True, official=True),
+    {"name": "Ministry of Heavy Industries", "group": "India", "official": True, "interval_min": 60, "url": "https://heavyindustries.gov.in/rss.xml"},
     {"name": "RBI press releases", "group": "India", "official": True, "url": "https://www.rbi.org.in/pressreleases_rss.xml",
      "title_excludes": r"auction|result|money market operations|weekly statistical|reserve money|lending facility|"
                        r"variable rate|treasury bill|government securities"},          # routine market operations
+    # world
+    _google("Reuters", "World", "site:reuters.com+when:1d", publisher_is_feed=True),
+    {"name": "Bloomberg Markets", "group": "World", "url": "https://feeds.bloomberg.com/markets/news.rss"},
+    {"name": "Bloomberg Economics", "group": "World", "url": "https://feeds.bloomberg.com/economics/news.rss"},
+    {"name": "CNBC Economy", "group": "World", "url": "https://www.cnbc.com/id/20910258/device/rss/rss.html"},
+    {"name": "CNBC World", "group": "World", "url": "https://www.cnbc.com/id/100727362/device/rss/rss.html"},
+    {"name": "BBC Business", "group": "World", "url": "https://feeds.bbci.co.uk/news/business/rss.xml"},
+    {"name": "BBC World", "group": "World", "url": "https://feeds.bbci.co.uk/news/world/rss.xml"},
+    {"name": "Al Jazeera", "group": "World", "url": "https://www.aljazeera.com/xml/rss/all.xml",
+     "link_contains": "/economy/"},                      # its only feed covers everything: keep the economy section
+    # India markets (mostly about individual stocks)
     {"name": "Mint Markets", "group": "India markets", "url": "https://www.livemint.com/rss/markets"},
     {"name": "BS Markets", "group": "India markets", "url": "https://www.business-standard.com/rss/markets-106.rss"},
-    {"name": "Moneycontrol Markets", "group": "India markets", "google": True, "publisher_is_feed": True,
-     "url": _GN + "site:moneycontrol.com/news/business/markets+when:1d", "title_excludes": r"forum"},
+    {"name": "CNBC-TV18 Markets", "group": "India markets", "url": "https://www.cnbctv18.com/commonfeeds/v1/cne/rss/market.xml"},
+    _google("Moneycontrol Markets", "India markets", "site:moneycontrol.com/news/business/markets+when:1d", publisher_is_feed=True, title_excludes=r"forum"),
 ]
 NEWS_SOURCES = tuple(f["name"] for f in NEWS_FEEDS)     # the ones switched on (Settings page)
+# Alerts
+NEWS_ALERT_MIN_PRIORITY = "medium"      # critical, high, medium or low
+NEWS_ALERT_MIN_RELEVANCE = 50           # the most relevant stock must reach this (0-100)
+NEWS_ALERT_MAX_AGE_HOURS = 6            # older news read for the first time is listed without an alert
+NEWS_CRITICAL_VALUE_CR = 1000           # a confirmed contract / policy of at least this (Rs crore) is critical ...
+NEWS_HIGH_VALUE_CR = 250                # ... and of this, high
+NEWS_SHOW_MIN_RELEVANCE = 35            # stocks below this aren't listed
+NEWS_MAX_STOCKS = 10                    # per event
+NEWS_READ_POLICY = "open"               # alerts count as read when you open the window ("open") or only when marked ("manual")
+NEWS_ICON_PLACE = "header"              # header, left or right (floating at the edge of the screen)
+NEWS_RELEVANCE_WEIGHTS = {"business": 30, "company": 20, "event": 15, "financial": 15, "source": 10, "freshness": 10}
+# Market confirmation, from the screener's own rows
+NEWS_CONFIRM_SECONDS = 30
+NEWS_CONFIRM_MIN_MOVE_PCT = 0.5
+NEWS_CONFIRM_MIN_RVOL = 1.5
 
 # NSE corporate announcements (screener/announcements.py): the dashboard's floating Announcements window.
 # NSE's public RSS of filings, labelled bullish / bearish by the rules in announcement_rules.json (edit it:

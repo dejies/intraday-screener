@@ -9,7 +9,7 @@ nothing extra is downloaded:
 
 - NSE filings (screener/announcements.py): every one that isn't routine, bullish or bearish of any strength,
   "watch" and "other" too, inside or outside your price band;
-- headlines from the World news feeds (screener/news.py) that name the company: the company name without
+- headlines from the news feeds (screener/news.py) that name the company: the company name without
   "Limited", the symbol in capitals (TATAMOTORS), or the words you set for the stock (e.g. "TCS", "L&T").
 
 An item is new when the app first saw it after you added the stock and after you last marked the window read;
@@ -224,7 +224,7 @@ class MyWatchlist:
         matchers = [(s, news_matcher(s, self.words(s))) for s in syms]
         matchers = [(s, m) for s, m in matchers if m is not None]
         with n._data:
-            stories = [dict(v) for v in n.items.values() if v["published"] >= since]
+            stories = [dict(v) for v in n.items.values() if v["published"] >= since and not v.get("dup_of")]
         out = []
         for st in stories:
             text = f"{st.get('title', '')} {st.get('summary', '')}"

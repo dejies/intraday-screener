@@ -84,6 +84,7 @@ def cfg():
     c.NEWS_FEEDS = copy.deepcopy(FEEDS)
     c.NEWS_SOURCES = tuple(f["name"] for f in FEEDS)
     c.NEWS_FETCH_TIMES = ("06:00", "08:00", "10:00", "12:00", "14:00", "18:00", "20:00", "22:00")
+    c.NEWS_POLL_MINUTES, c.NEWS_SOURCES_FILE = 0, None      # the fixed times; the 5-minute polling: test_news_intelligence.py
     return c
 
 
@@ -142,17 +143,18 @@ def test_fetch_all_dedupes_records_feed_status_and_saves(cfg):
     m, clock = manager(cfg, store)
     r = m.fetch_all("manual")
     assert r["ok"] and sorted(r["failed"]) == ["Blocked", "Broken"]
-    titles = sorted(i["title"] for i in m.items.values())
+    titles = sorted(i["title"] for i in m.view(72)["items"])
     assert titles.count("Fed holds rates as inflation cools") == 1                           # same headline twice
-    assert len(m.items) == 6
+    copy_ = m.items["https://example.com/fed-copy"]                                          # its link is kept, shown with the first
+    assert len(m.items) == 7 and copy_["dup_of"] == "https://example.com/fed" and m.brief()["count"] == 6
     assert m.status["Blocked"] == {**m.status["Blocked"], "ok": False, "error": "HTTP 403"}
     assert not m.status["Broken"]["ok"] and m.status["Example"]["new"] == 2
     ua = m.http.calls[0][1]["User-Agent"]
     assert "intraday-screener" in ua and "@" not in ua                                       # nothing personal in it
     assert m.fetch_all("again")["new"] == 0                                                   # nothing twice
-    assert len(store.load_news("2026-11-01")) == 6
+    assert len(store.load_news("2026-11-01")) == 7
     again = nw.NewsManager(cfg, store=store, http=FakeHTTP(BODIES), now_fn=lambda: NOW)       # after a restart
-    assert len(again.items) == 6 and again.last_fetch == NOW
+    assert len(again.items) == 7 and len(again.view(72)["items"]) == 6 and again.last_fetch == NOW
 
 
 def test_old_stories_are_pruned(cfg):
@@ -222,7 +224,7 @@ def test_settings_fields(cfg):
     assert config.NEWS_FETCH_TIMES == ("06:00", "08:00", "10:00", "12:00", "14:00", "18:00", "20:00", "22:00")
     groups = {f["group"] for f in config.NEWS_FEEDS}
     assert groups == {"World", "India", "India markets"}
-    assert {f["name"] for f in config.NEWS_FEEDS if f["group"] == "India markets"} == {"Mint Markets", "BS Markets", "Moneycontrol Markets"}
+    assert {f["name"] for f in config.NEWS_FEEDS if f["group"] == "India markets"} == {"Mint Markets", "BS Markets", "CNBC-TV18 Markets", "Moneycontrol Markets"}
     c = SimpleNamespace(**{k: copy.deepcopy(getattr(config, k)) for k in dir(config) if k.isupper()})
     r = st.apply(c, {"NEWS_FETCH_TIMES": "7:00, 21:30", "NEWS_SOURCES": ["CNBC World", "Mint"]}, d)
     assert r["errors"] == {} and c.NEWS_FETCH_TIMES == ("07:00", "21:30") and set(c.NEWS_SOURCES) == {"CNBC World", "Mint"}
@@ -250,4 +252,4 @@ def test_news_api(cfg, tmp_path):
     assert len(v["items"]) == 6 and v["hours"] == 72 and v["counts"]["India markets"] == 1
     assert cl.get("/api/state").json()["news"] == {"count": 6, "updated": "16:50"}
     page = cl.get("/").text
-    assert 'src="/static/js/news.js"' in page and 'id="newsTab"' in page
+    assert 'src="/static/js/news.js"' in page and 'id="newsIcon"' in page and 'id="newsTab"' not in page

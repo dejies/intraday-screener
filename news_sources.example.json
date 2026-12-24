@@ -1,0 +1,8 @@
+{
+  "_help": ["Copy this file to news_sources.json to add your own feeds: the app reads it again while it runs.",
+            "url: an RSS or Atom feed. group: World, India or India markets. Optional: enabled (false = off), official (true = a primary source),",
+            "interval_min (this feed less often), link_contains (keep only links with this text), title_excludes (a regular expression)."],
+  "feeds": [
+    {"name": "The Hindu BusinessLine", "group": "India", "url": "https://www.thehindubusinessline.com/economy/feeder/default.rss", "enabled": false}
+  ]
+}
