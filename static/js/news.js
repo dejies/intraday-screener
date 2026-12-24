@@ -1,4 +1,4 @@
-// World news tab: GET /api/news (stories, feed status, schedule) and POST /api/news/refresh.
+// The "All headlines" tab of the News window (newsintel.js): World and India news. GET /api/news (stories, feed status, schedule) and POST /api/news/refresh.
 // Text from the feeds is untrusted: everything goes through esc(), and only http(s) links are shown.
 (() => {
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -28,7 +28,7 @@
     const tags = i.themes.map((t) => `<span class="ntg">${esc(t)}</span>`).join("")
       + i.regions.map((t) => `<span class="ntg rg">${esc(t)}</span>`).join("");
     return `<article class="nitem"><div class="nwhen"><b>${esc(label)}</b><span class="muted">${ago}</span></div>
-      <div><div class="nsrc">${esc(i.source)}${i.official ? '<span class="st off">OFFICIAL</span>' : ""}${mins <= 120 ? '<span class="st new">NEW</span>' : ""}</div>
+      <div><div class="nsrc">${esc(i.source)}${i.also && i.also.length ? ` <span class="muted" title="${esc(i.also.map((a) => a.source).join(", "))}">+${i.also.length} more</span>` : ""}${i.official ? '<span class="st off">OFFICIAL</span>' : ""}${mins <= 120 ? '<span class="st new">NEW</span>' : ""}</div>
         <a class="nhl" href="${esc(i.link)}" target="_blank" rel="noopener noreferrer">${esc(i.title)} <span class="ext">↗</span></a>
         ${i.summary ? `<p class="nsum">${esc(i.summary)}</p>` : ""}<div class="ntags">${tags}</div></div></article>`;
   }
@@ -51,16 +51,16 @@
     if (F.source && !sources.includes(F.source)) F.source = "";
     const regions = ["India", "US", "Europe", "China", "Asia", "Latin America", "Global"];
     const upd = data.updated ? `updated ${data.updated.slice(11, 16)}${data.updated.slice(0, 10) !== now.slice(0, 10) ? " " + data.updated.slice(0, 10) : ""}` : "not fetched yet";
-    const plan = data.enabled ? `next ${esc(data.next || "—")} (daily at ${esc((data.times || []).join(", "))} IST)` : "scheduled updates are off";
+    const plan = !data.enabled ? "News Intelligence is off" : data.poll_minutes ? `checked every ${data.poll_minutes} min` : `next ${esc(data.next || "—")} (daily at ${esc((data.times || []).join(", "))} IST)`;
     const srcRows = (data.sources || []).map((s) => {
       const mark = !s.on ? '<span class="muted">off</span>' : s.ok === undefined ? '<span class="muted">·</span>' : s.ok ? '<span class="up">✓</span>' : '<span class="down">✗</span>';
-      const detail = !s.on ? "switched off (Settings → World news)" : s.ok === undefined ? "not fetched yet"
-        : s.ok ? `${s.items} in the feed, ${s.new} new at ${esc(s.at)}` : `failed at ${esc(s.at)}: ${esc(s.error)}`;
-      return `<li>${mark} ${esc(s.name)} <span class="muted">· ${esc(s.group)} · ${esc(s.site)} · ${detail}</span></li>`;
+      const detail = !s.on ? "switched off (Settings → News)" : s.ok === undefined ? "not fetched yet"
+        : s.ok ? `${s.items} in the feed, ${s.new} new at ${esc(s.at)}` : `failed at ${esc(s.at)}: ${esc(s.error)}${s.failures > 1 ? ` (${s.failures} times in a row; tried less often)` : ""}`;
+      return `<li>${mark} ${esc(s.name)} <span class="muted">· ${esc(s.group)} · ${esc(s.site)}${s.every > data.poll_minutes ? ` · every ${s.every} min` : ""}${s.mine ? " · yours" : ""} · ${detail}</span></li>`;
     }).join("");
     box.innerHTML = `
       <div class="nbar">
-        <span><b>Economic news</b> · ${all.length} stories in the last ${F.hours >= 48 ? F.hours / 24 + " days" : F.hours + " h"}
+        <span><b>World and India news</b> · ${all.length} stories in the last ${F.hours >= 48 ? F.hours / 24 + " days" : F.hours + " h"}
           (${c.World || 0} world, ${c.India || 0} India, ${c["India markets"] || 0} India markets) from ${on.length} sources</span>
         <span class="muted">${upd} · ${plan}</span>
         <span class="nright"><select id="nHours" title="How far back"><option value="24">Last 24 h</option><option value="72">Last 3 days</option></select>
@@ -83,7 +83,7 @@
       </details>
       <details class="nsources"><summary>Sources <span class="count">(${on.length} on)</span></summary><ul>${srcRows}</ul>
         <p class="muted">Only each publisher's public feed is read: the headline, time and the short summary it puts in the feed. Articles open on the publisher's site.
-          Sources and times are on the Settings page (World news). Moneycontrol comes through Google News: its own RSS stopped in 2024.</p></details>
+          Switch sources on the Settings page (News); add your own in news_sources.json. Moneycontrol, Upstox, Financial Express, PIB and Reuters come through Google News: they have no usable feed of their own.</p></details>
       <p class="muted nfoot">News for context while learning. Headlines and summaries are the publishers' own. Not investment advice.</p>`;
     box.querySelector("#nHours").value = String(F.hours >= 48 ? 72 : 24);
   }

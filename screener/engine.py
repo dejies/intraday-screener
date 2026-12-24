@@ -755,7 +755,7 @@ class ScreenerEngine:
         self.rows: list[dict] = []
         self.alerts = AlertCentre(cfg, store, source=getattr(client, "label", None))   # spec M8
         self.token_status = None                # set by app.py in live mode: TokenManager.status
-        self.news_status = None                 # set by app.py: NewsManager.brief (World news tab count)
+        self.news_status = None                 # set by app.py: NewsIntelligencePlugin.brief (the News icon)
         self.announce_status = None             # set by app.py: AnnouncementManager.brief (Announcements window)
         self.mywatch_status = None              # set by app.py: MyWatchlist.brief (My watchlist window, ☆ buttons)
         self.alert_rules = AlertRules(cfg)

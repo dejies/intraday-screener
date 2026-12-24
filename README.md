@@ -586,7 +586,8 @@ The app must be running at night for this. On a Windows PC, set it not to sleep 
 | **Header** | market phase and IST clock, NIFTY 50 level and change, breadth, *live push* / *polling* badge, Dhan feed state and last tick (live-feed mode), DATA STALE / FEED DISCONNECTED, 🔔 unread alerts, and the **⚙** menu (top right): *Enable sound & notifications*, *Sound on / off*, *Alert settings*, *Test alert*, *Settings*, *Backtests*, *How to read*. It closes when you click outside it or press <kbd>Esc</kbd> |
 | **Sector strength** | each sector's index value (where it has one), day %, RS vs NIFTY 50 for 5/15/30/60 min and the day, state and rank. Sortable |
 | **Filter bar** | sector, strategy, minimum setup score, minimum Day RVOL, **Chg % from … to …** (change today vs the previous close), direction (vote bias). Applies to the candidate and vote tables. The Chg % band is checked on the server across every stock before the tables are cut to their row limit, and saved as a setting (`TABLE_CHG_PCT_MIN` / `MAX`); the others are remembered in this browser and filter the rows already on the page |
-| **Tabs** | All candidates · Strong Momentum · Early Breakout · Sector Leaders · Bullish / Bearish (votes) · Breakout watch · World news |
+| **Tabs** | All candidates · Strong Momentum · Early Breakout · Sector Leaders · Bullish / Bearish (votes) · Breakout watch |
+| **News** (📰 in the header) | alerts, possible stocks, details and all World and India headlines in one window; **E** opens / closes it ([details](#news-intelligence)) |
 | **Announcements** | floating window, bottom right: NSE corporate filings labelled bullish / bearish, one card per stock, with a search box; **N** opens / closes it ([details](#announcements-window-nse-corporate-filings)) |
 | **My watchlist** | violet floating window, bottom left: your own stocks (☆ on a chart panel or an Announcements card) with the screener's indicators, and **📢** beside each symbol for its filings and headlines in a window of their own; **W** opens / closes it ([details](#my-watchlist-your-own-stocks-and-their-news)) |
 | **Update banner** | after an update (a `git pull`, a new version) the open page says *The screener was updated* with a **Reload** button, so it doesn't keep running the old page. Click the page once afterwards to switch sound back on |
@@ -1083,26 +1084,22 @@ Treat each value as a hypothesis to test, not a rule.
 - The alert thresholds, scopes and cooldowns are first guesses. Expect to tune them after a few live
   sessions (`ALERT_RULES`).
 
-## World news tab
+## News Intelligence
 
-The dashboard's **World news** tab shows economic news from public RSS feeds (`screener/news.py`): the
-headline, time, the publisher's own short summary and a link that opens the article on the publisher's
-site. Nothing is summarised by AI, and no Dhan request is used.
+The **📰** icon in the header (with the number of unread alerts; or press <kbd>E</kbd>) opens the News window: World and India news,
+read every 5 minutes from 32 public feeds, turned into events and the NSE stocks they may concern.
 
-- **When:** every day at 06:00, 08:00, 10:00, 12:00, 14:00, 18:00, 20:00 and 22:00 IST
-  (`NEWS_FETCH_TIMES`), at startup when the newest stories are over 2 hours old, and with **Refresh now**.
-  A time missed while the computer slept is caught up when it wakes.
-- **Sources (14):** World: CNBC Economy, CNBC World, BBC Business, Al Jazeera (economy section only),
-  Google News "world economy". India: Economic Times, ET Markets, Mint, Business Standard, Moneycontrol
-  (through Google News: Moneycontrol's own RSS stopped in 2024), RBI press releases (official; routine
-  auction and market-operation notices left out). **India markets**, in its own section because it's
-  mostly news about individual stocks: Mint Markets, BS Markets, Moneycontrol Markets.
-  Switch sources off on the Settings page (*World news*); the list itself is `NEWS_FEEDS` in `config.py`.
-- **On the tab:** the main themes counted from the headlines (trade & tariffs, inflation & rates, energy
-  & commodities, …), All / World / India, region, source and search filters, the India markets section,
-  and each source's status. Stories under 2 hours old are marked NEW, RBI's OFFICIAL.
-- Stories are de-duplicated (same link, or the same headline from two feeds), tagged by keyword rules,
-  and kept for 3 days (`NEWS_KEEP_DAYS`) in the database's `news` table (schema v8).
+- **One alert per event**, however many papers report it, with every article linked.
+- **Possible stocks:** companies the news names, and companies in the business it is about, with the relationship (direct or
+  indirect), a relevance score and the reason. *"Delhi plans 6,130 electric buses"* lists JBMA and OLECTRA (makers), TMCV, ASHOKLEY
+  (through Switch Mobility) and EICHERMOT (joint venture), and says that nothing has been awarded.
+- **Certainty:** planned, expected, rumoured and confirmed are told apart.
+- **Market check** from the screener's own readings: confirms, disagrees or pending, and who in the group reacts.
+- **Switch** in its *Settings* tab, without a restart. Unread alerts stay.
+
+Your own feeds: `news_sources.json` (copy `news_sources.example.json`). Themes and companies: `company_relationships.json`.
+Rules, not a language model: they can misread a story, and relevance is not a chance of profit. Everything else, including how each
+source is read: [docs/news-intelligence.md](docs/news-intelligence.md).
 
 ## Announcements window (NSE corporate filings)
 
@@ -1182,7 +1179,7 @@ and the app window share it, and `scripts/backup.sh` keeps a copy.
   - **NSE filings** from the [Announcements window](#announcements-window-nse-corporate-filings)'s feed:
     every filing that isn't routine, of any strength (bullish, bearish, *watch* and other), inside or outside
     your price band. Duplicates are folded the same way.
-  - **Headlines** from the [World news](#world-news-tab) feeds that name the company: its name without
+  - **Headlines** from the [News](#news-intelligence) feeds that name the company: its name without
     "Limited" (*Tata Motors*, *Bharti Airtel*; for "… India Limited" also without "India"), or the symbol in
     capitals (*TATAMOTORS*, *ITC*). **✎** on a stock sets your own words instead, e.g. *TCS, Tata Consultancy*
     or *L&T*, any case, whole words; *Company name* goes back to the default.
@@ -1193,7 +1190,7 @@ and the app window share it, and `scripts/backup.sh` keeps a copy.
   background, sends a desktop notification if you allowed them. Closing a stock's news window or its
   *Mark read* marks that stock's news read; *Mark all read* under the table marks everyone's.
 - **Nothing extra is downloaded:** it reads the filings and headlines the app already fetches, at their
-  times (Announcements every 15 minutes 05:00–09:15 and 15:30–23:00; World news at `NEWS_FETCH_TIMES`).
+  times (Announcements every 15 minutes 05:00–09:15 and 15:30–23:00; News every `NEWS_POLL_MINUTES`).
   No Dhan requests. Up to 100 stocks (`MY_WATCHLIST_MAX`).
 
 Headlines are matched by name, so an article that only says "the Tata group company" or "RIL" is missed
@@ -1364,6 +1361,7 @@ screener/backtest.py    causal features, candle-close replay, trade simulation, 
 static/index.html       dashboard page; static/css/app.css; static/js/app.js (state, tables, alerts, detail)
 static/manifest.webmanifest, static/icons/  the app's name, colours and icon (window, taskbar, shortcuts)
 screener/risk_management/   stop-loss and target levels (plugin); static/js/risk.js is its dashboard part
+screener/news_intelligence/   news events -> stocks -> alerts (plugin); static/js/newsintel.js is its window
 screener/ticks.py        NSE price steps per stock (Dhan's instrument list, else the bands)
 static/js/plan.js       the chart panel's stop loss & target strip (measurements: screener/trade_plan.py)
 static/js/chart.js      SVG candle / volume / RVOL / MACD / RSI / ADX chart for the stock panel
