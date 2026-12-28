@@ -166,7 +166,7 @@ def page_version(static_dir: Path, max_age: float = 5.0) -> str:
 
 def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] = None,
                settings_defaults: Optional[dict] = None, tokens=None, news=None, announce=None, stocklist=None,
-               backfill=None, budget=None, mywatch=None, scanner=None, risk=None, newsintel=None, setups=None):
+               backfill=None, budget=None, mywatch=None, scanner=None, risk=None, newsintel=None, setups=None, discovery=None):
     """FastAPI app: static dashboard, JSON API, and /ws for incremental pushes.
 
     Local-only safety: requests must name a local Host (stops DNS-rebinding pages), POST bodies must
@@ -207,7 +207,7 @@ def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] =
         finally:
             logs.request_id.reset(token)
         resp.headers["X-Request-ID"] = rid
-        if request.url.path.startswith("/api/") or request.url.path in ("/", "/settings", "/health", "/backtests", "/how-to-read"):
+        if request.url.path.startswith("/api/") or request.url.path in ("/", "/settings", "/health", "/backtests", "/how-to-read", "/discovery"):
             resp.headers["Cache-Control"] = "no-store"
         elif request.url.path.startswith("/static/") or request.url.path in ("/manifest.webmanifest", "/favicon.ico"):
             # Ask the server each time (a 304 when unchanged), so a browser never keeps an old script after an
@@ -238,6 +238,10 @@ def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] =
     @app.get("/backtests")
     def backtests_page():
         return FileResponse(static_dir / "backtests.html")
+
+    @app.get("/discovery")
+    def discovery_page():
+        return FileResponse(static_dir / "discovery.html")
 
     @app.get("/how-to-read")
     def how_to_read_page():
@@ -532,6 +536,8 @@ def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] =
             await run_in_threadpool(risk.config_changed)
         if setups is not None and any(k.startswith(("SETUPS_", "RISK_LAST_ENTRY", "RISK_EXIT_TIME")) for k in res["applied"] + res["restart"]):
             await run_in_threadpool(setups.config_changed)
+        if discovery is not None and any(k.startswith("DISCOVERY_") for k in res["applied"] + res["restart"]):
+            await run_in_threadpool(discovery.config_changed)
         if newsintel is not None and any(k.startswith("NEWS_") for k in res["applied"] + res["restart"]):
             await run_in_threadpool(newsintel.config_changed)
         return res
@@ -570,6 +576,10 @@ def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] =
         from screener.trade_setups.api import router as setups_router
         app.include_router(setups_router(setups, apply_settings=apply_and_save))
         setups.persist_with(lambda on: apply_and_save({"SETUPS_ENABLED": bool(on)}))
+    if discovery is not None:                          # Stock Discovery and quarterly results (screener/discovery/, screener/financial_results/)
+        from screener.discovery.api import router as discovery_router
+        app.include_router(discovery_router(discovery, apply_settings=apply_and_save))
+        discovery.persist_with(lambda on: apply_and_save({"DISCOVERY_ENABLED": bool(on)}))
     if risk is not None:                               # Stop-loss and target levels (screener/risk_management/): a plugin
         from screener.risk_management.api import router as risk_router
         app.include_router(risk_router(risk, apply_settings=apply_and_save))
@@ -766,6 +776,7 @@ def main() -> None:
             out = engine.reload_universe(symbols, meta)
             from screener.announcements import Listing
             newsintel.set_listing(Listing.from_csv(config.WATCHLIST_FILE))
+            mywatch.listing = Listing.from_csv(config.WATCHLIST_FILE)
             if announce is not None:
                 announce.set_listing(Listing.from_csv(config.WATCHLIST_FILE))
             return out
@@ -810,6 +821,14 @@ def main() -> None:
     risk = RiskManagementPlugin(engine, cfg, config.DATA_DIR / ("risk_trades.demo.json" if args.demo else "risk_trades.json"))
     from screener.trade_setups import TradeSetupsPlugin         # Trade setups: OFF unless left ON
     setups = TradeSetupsPlugin(engine, cfg)
+    from screener.discovery import DiscoveryPlugin
+    from screener.financial_results.service import ResultsManager
+    results = ResultsManager(cfg, store, listing=mywatch) if store is not None else None
+    if args.demo:
+        cfg.DELIVERY_ENABLED = False                # simulated prices: no real delivery figures next to them
+    discovery = DiscoveryPlugin(engine, cfg, announce=announce, newsintel=newsintel, results=results, watch=mywatch, setups=setups)
+    if results is not None and not args.demo:
+        results.start(stop)
     threading.Thread(target=engine.run_forever, args=(stop,), daemon=True, name="screener").start()
     if tokens is not None:
         tokens.start(stop)
@@ -828,10 +847,11 @@ def main() -> None:
     try:
         import uvicorn
         app = create_app(engine, cfg, settings_path, defaults, tokens=tokens, news=news, announce=announce,
-                         stocklist=stocklist, backfill=backfill, budget=budget, mywatch=mywatch, scanner=scanner, risk=risk, newsintel=newsintel, setups=setups)
+                         stocklist=stocklist, backfill=backfill, budget=budget, mywatch=mywatch, scanner=scanner, risk=risk, newsintel=newsintel, setups=setups, discovery=discovery)
         threading.Timer(3.0, scanner.start_if_enabled).start()   # left ON last time: it starts on its own
         threading.Timer(4.0, risk.start_if_enabled).start()
         threading.Timer(5.0, setups.start_if_enabled).start()
+        threading.Timer(6.0, discovery.start_if_enabled).start()
         threading.Timer(2.0, newsintel.start_if_enabled).start()
         uvicorn.run(app, host=cfg.HOST, port=args.port, log_level="warning", ws_max_size=1 << 20,
                     log_config=None)                 # use our logging: JSON file, redaction
@@ -850,6 +870,10 @@ def main() -> None:
             newsintel.shutdown()
         except Exception:
             log.exception("News intelligence shutdown failed")
+        try:
+            discovery.shutdown()
+        except Exception:
+            log.exception("Stock Discovery shutdown failed")
         try:
             setups.shutdown()
         except Exception:

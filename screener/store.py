@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pandas as pd
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 DAILY = "D"
 
 SCHEMA = """
@@ -420,6 +420,27 @@ CREATE VIEW IF NOT EXISTS strategy_performance AS
     SELECT strategy, direction, COUNT(*) AS trades, SUM(net_pct > 0) AS wins, AVG(result_r) AS avg_r, AVG(net_pct) AS avg_net_pct,
            SUM(CASE WHEN net_pct > 0 THEN net_pct END) AS won_pct, -SUM(CASE WHEN net_pct <= 0 THEN net_pct END) AS lost_pct
     FROM trade_records WHERE net_pct IS NOT NULL GROUP BY strategy, direction;
+-- v15: quarterly results (screener/financial_results/) and Stock Discovery (screener/discovery/)
+CREATE TABLE IF NOT EXISTS financial_results (      -- one row per filing: a revised filing is a new row, earlier ones stay
+    link TEXT PRIMARY KEY, symbol TEXT NOT NULL, company TEXT, nature TEXT NOT NULL, period_end TEXT NOT NULL, months INTEGER NOT NULL,
+    audited INTEGER, published_utc TEXT NOT NULL, time_known INTEGER NOT NULL DEFAULT 1, fetched_utc TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 0, note TEXT, rounding TEXT, format TEXT, data TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS financial_results_symbol ON financial_results (symbol, period_end);
+CREATE TABLE IF NOT EXISTS financial_queue (        -- filings still to read, so an import carries on after a restart
+    link TEXT PRIMARY KEY, published_utc TEXT, revision INTEGER NOT NULL DEFAULT 0, note TEXT, tries INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'waiting', error TEXT, added_utc TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS delivery_daily (
+    symbol TEXT NOT NULL, day TEXT NOT NULL, traded INTEGER, delivered INTEGER, pct REAL, turnover_lakh REAL, trades INTEGER, PRIMARY KEY (symbol, day)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS delivery_by_day ON delivery_daily (day);
+CREATE TABLE IF NOT EXISTS discovery_events (       -- the first time a stock reached a stage that day, and what the price did afterwards
+    day TEXT NOT NULL, symbol TEXT NOT NULL, direction TEXT NOT NULL, stage TEXT NOT NULL, at TEXT NOT NULL, price REAL NOT NULL, score INTEGER, reasons TEXT, parts TEXT,
+    last_price REAL, best_pct REAL, worst_pct REAL, PRIMARY KEY (day, symbol, direction, stage)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS discovery_history (      -- the readings at each 5-min candle: watchlist stocks and the high scores
+    symbol TEXT NOT NULL, ts TEXT NOT NULL, direction TEXT, score INTEGER, stage TEXT, ltp REAL, rvol REAL, rs_nifty REAL, rs_sector REAL, adx REAL, breakout TEXT, parts TEXT, PRIMARY KEY (symbol, ts)
+) WITHOUT ROWID;
 """
 
 

@@ -147,7 +147,7 @@
   <a href="#c-srs">Sector RS</a><a href="#c-macd">MACD</a><a href="#c-rsi">RSI</a><a href="#c-dmi">DMI · ADX</a>
   <a href="#c-vwap">VWAP %</a><a href="#c-ema">EMA 5m</a><a href="#c-break">Break · Since</a><a href="#example">One row, end to end</a></nav>
 <nav class="toc" aria-label="Other tabs and tables"><b>Other tables</b>
-  <a href="#sectors">Sector strength</a><a href="#levels">Stop-loss and target columns</a><a href="#votes">Bullish / Bearish</a><a href="#neutral">Neutral &amp; filtered</a><a href="#watch">Breakout watch</a><a href="#setups">Trade setups</a></nav>
+  <a href="#sectors">Sector strength</a><a href="#levels">Stop-loss and target columns</a><a href="#votes">Bullish / Bearish</a><a href="#neutral">Neutral &amp; filtered</a><a href="#watch">Breakout watch</a><a href="#setups">Trade setups</a><a href="#discovery">🔎 Stock Discovery</a></nav>
 <nav class="toc" aria-label="Chart and alerts"><b>Chart and alerts</b>
   <a href="#chart">Stock chart</a><a href="#plan">Stop loss &amp; target strip</a><a href="#alerts">Alerts</a></nav>
 <nav class="toc" aria-label="Windows"><b>Windows</b>
@@ -181,6 +181,7 @@
     <tr><td><span class="pill bad">DATA STALE</span></td><td>Shown only when something is wrong: prices are old, the feed is disconnected, or <em>INDICATORS BEHIND</em>. <strong>Don't rely on the screen while it shows.</strong></td></tr>
     <tr><td><span class="pill live">live push</span></td><td>How this page gets its updates. <em>polling</em> is the slower fallback and also works.</td></tr>
     <tr><td><span class="pill">breadth <span class="up">▲ 812</span> <span class="down">▼ 1,204</span> · above VWAP 41%</span></td><td>How many stocks are up and down today, and the share trading above VWAP: is the whole market rising, or only a few stocks?</td></tr>
+    <tr><td>🔎 Discovery</td><td>Opens the <a href="#discovery">Stock Discovery</a> page: early movers, company news, quarterly results.</td></tr>
     <tr><td>📡 📰 📢 ★</td><td>Open the <a href="#signals">Signals</a>, <a href="#news">News</a>, <a href="#ann">Announcements</a> and <a href="#mine">My watchlist</a> windows. The number is what you haven't read.</td></tr>
     <tr><td>🔔 <span class="pill">2 high · 9 unread</span></td><td>Unread <a href="#alerts">alerts</a>. Click to open the alert bar at the bottom.</td></tr>
     <tr><td>⚙</td><td>Sound and notifications, alert settings, Settings, Backtests and this page.</td></tr>
@@ -210,6 +211,7 @@
     <tr><td><strong>Confidence</strong> 0–100</td><td>Stop-loss and target columns</td><td>How well the stop and target are supported by levels and methods</td></tr>
     <tr><td><strong>Confidence</strong> 0–100</td><td>Trade setups</td><td>How many indicators agree with that setup's direction</td></tr>
     <tr><td><strong>Score</strong> 0–100</td><td>📡 Signals window</td><td>How well a candlestick pattern is confirmed</td></tr>
+    <tr><td><strong>Discovery score</strong> 0–100</td><td>🔎 Stock Discovery</td><td>How strongly news, volume, breakout, relative strength and participation point one way</td></tr>
     <tr><td><strong>Relevance</strong> 0–100</td><td>📰 News</td><td>How much a story concerns a company</td></tr>
   </tbody></table>
 <p class="muted" style="font-size:13.5px">None of them is a probability of profit.</p></div>
@@ -720,6 +722,25 @@
   </ul>
   <p>Click a row for its reasons, confidence parts and timeline. <em>Why isn't it listed?</em> explains any stock that was checked. <em>Saved signals and results</em> keeps the record.</p>
   <p class="note"><strong>Tested on past data, all three strategies lost money after costs with the default settings</strong> (December 2026: about ₹124 per ₹1,00,000 trade on NIFTY 50 over a year). Use the tab to learn, not as a reason to trade.</p></div>
+
+<h2 id="discovery">🔎 Stock Discovery</h2>
+<div class="card">
+  <p>A page of its own that puts together everything the app knows about a stock, to notice it early. The stages follow each other:</p>
+  <div class="scroll"><table class="doc"><tbody>
+    <tr><td><span class="pill info">Early</span></td><td>Unusual volume with strength building, or fresh company news. No confirmed breakout yet, so it is also the least certain</td></tr>
+    <tr><td><span class="pill live">Momentum</span></td><td>A completed 5-minute candle closed beyond a level, on at least 2× volume, with direction and strength vs NIFTY agreeing</td></tr>
+    <tr><td><span class="pill pending">Entry ready</span></td><td>A <a href="#setups">Trade setup</a> waits for its trigger. There is no entry price until it is crossed</td></tr>
+    <tr><td><span class="pill active">In a trade</span></td><td>The trigger was crossed; stop and targets are followed</td></tr>
+  </tbody></table></div>
+  <ul>
+    <li><strong>Discovery score:</strong> five signals, shown as five small bars: news, volume, breakout, relative strength, participation. A dashed bar = not known, and left out of the score.</li>
+    <li><strong>Catalysts:</strong> company filings, news and results. Hover the score for what is known; the size of an order is often <em>not known</em>.</li>
+    <li><strong>Quarterly results:</strong> <em>YoY</em> = against the same quarter last year, <em>QoQ</em> = against the quarter before. <em>N/A</em> = nothing to compare with yet; the tab explains how to add past quarters.
+      <em>loss to profit</em> replaces a percentage that would mislead.</li>
+    <li><strong>Delivery:</strong> the share of a finished day's trading that buyers kept, instead of closing the same day.</li>
+    <li><strong>What happened after:</strong> what prices really did after each find. Look here before trusting any of the lists.</li>
+  </ul>
+  <p class="note"><strong>Tested on past candles, the finds moved more than other stocks, but not more often in the right direction</strong> (December 2026, without news and results, which couldn't be tested). Use the page to choose what to look at, not what to buy or sell.</p></div>
 
 <h2 class="part">The chart and the alerts</h2>
 

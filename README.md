@@ -1259,6 +1259,12 @@ and the exit, and keeps the results. OFF until you tick **Find trade setups**; s
 an order.** `backtest_setups.py` tests the same code on your saved candles; with the default settings it lost money after costs, so treat it as a
 learning tool. Rules, results and limits: [docs/trade-setups.md](docs/trade-setups.md).
 
+## Stock Discovery
+
+**🔎 Discovery** in the header opens a page that scores every scanned stock on five signals (company news, volume, breakout, relative strength, participation) and sorts them into
+stages: early, momentum confirmed, entry ready, in a trade. It also has the companies' **quarterly results** from their own NSE filings, with growth and charts, and your watchlist with
+notes, tags and alerts. *What happened after* measures how the finds went. No Dhan requests, no orders. Rules, limits and how to add past quarters: [docs/stock-discovery.md](docs/stock-discovery.md).
+
 ## Access-token auto-renewal
 
 Dhan access tokens last 24 hours. Dhan's `RenewToken` call swaps a token that's **still valid** for a
