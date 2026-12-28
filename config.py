@@ -318,6 +318,38 @@ RISK_REFRESH_SECONDS = 5
 RISK_STOP_WEIGHTS = {"swing": 30, "atr": 25, "vwap": 20, "ema": 15, "breakout": 10}           # Automatic; 0 = never
 RISK_TARGET_WEIGHTS = {"support_resistance": 35, "risk_reward": 30, "fibonacci": 20, "chart_pattern": 15}
 
+# --- Trade setups (screener/trade_setups/, docs/trade-setups.md): three strategies on 5-min candles, a 15-min trend
+# filter and 1-min entries, followed to the exit. Recommendations only, never an order. The entry cut-off and square-off
+# are RISK_LAST_ENTRY / RISK_EXIT_TIME. Untested starting values: run backtest_setups.py before trusting any of them.
+SETUPS_ENABLED = False
+SETUPS_STRATEGIES = {
+    "morning_breakout": {"enabled": True, "direction": "both", "rvol_min": 2.0, "adx_min": 20, "adx_required": False, "require_vwap": False,
+                         "require_trend": False, "require_rs": False, "start": "09:30", "until": "11:30", "consol_bars": 4, "consol_max_atr": 4.0,
+                         "buffer_atr": 0.05, "max_extension_atr": 0.5, "expiry_min": 20, "retest": True, "entry_volume": 0.0,
+                         "stop_method": "structure", "stop_buffer_atr": 0.25, "min_rr": 1.5, "t1": 1.0, "t2": 2.0, "t3": 3.0},
+    "pullback": {"enabled": True, "direction": "both", "rvol_min": 1.5, "adx_min": 20, "adx_required": False, "require_vwap": True,
+                 "require_trend": True, "require_rs": False, "start": "09:45", "until": "14:30", "pullback_bars": 6,
+                 "buffer_atr": 0.05, "max_extension_atr": 0.5, "expiry_min": 15, "entry_volume": 0.0,
+                 "stop_method": "swing", "stop_buffer_atr": 0.25, "min_rr": 1.5, "t1": 1.0, "t2": 2.0, "t3": 3.0},
+    "volume_breakout": {"enabled": True, "direction": "both", "rvol_min": 2.5, "adx_min": 20, "adx_required": False, "require_vwap": True,
+                        "require_trend": False, "require_rs": True, "start": "09:45", "until": "14:30", "consol_bars": 6, "consol_max_atr": 3.0,
+                        "buffer_atr": 0.05, "max_extension_atr": 0.5, "expiry_min": 20, "retest": True, "entry_volume": 0.0,
+                        "stop_method": "structure", "stop_buffer_atr": 0.25, "min_rr": 1.5, "t1": 1.0, "t2": 2.0, "t3": 3.0},
+}
+SETUPS_WEIGHTS = {"rvol": 15, "adx_di": 15, "macd": 10, "ema": 10, "vwap": 10, "rsi": 10, "rs": 15, "price_action": 15}
+SETUPS_MIN_CONFIDENCE = 0        # a confirmed signal below this isn't followed (0 = all)
+SETUPS_BOOK_1 = 0.5              # share of the position booked at target 1 ...
+SETUPS_BOOK_2 = 0.3              # ... and at target 2; the rest at target 3 or the trailing stop
+SETUPS_BREAKEVEN = True          # after target 1 the stop moves to the entry price
+SETUPS_TRAIL = "ema9"            # then follows: ema9, swing or off (only ever closer)
+SETUPS_ATR_STOP_MULT = 1.5       # the "atr" stop method
+SETUPS_MIN_STOP_ATR = 0.5        # a closer stop is moved out to this
+SETUPS_MAX_STOP_PCT = 2.0        # a stop further than this % of the price: no setup
+SETUPS_MAX_PER_DAY = 2           # per stock, strategy and direction
+SETUPS_WATCH_MAX = 40            # rows without a signal yet: only the highest confidence ones are listed
+SETUPS_KEEP_MINUTES = 45         # finished setups stay in the table this long
+SETUPS_REFRESH_SECONDS = 1
+
 # --- Intraday signal scanner (screener/signal_scanner/): a plugin, OFF until you switch it on ---------------
 # Candlestick pattern + RVOL + MACD + RSI + ADX/DI + VWAP + EMA + relative strength (vs NIFTY 50 and the stock's
 # sector) on completed candles of the chosen timeframes, for the stocks of the chosen NSE indices under a maximum

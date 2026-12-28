@@ -166,7 +166,7 @@ def page_version(static_dir: Path, max_age: float = 5.0) -> str:
 
 def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] = None,
                settings_defaults: Optional[dict] = None, tokens=None, news=None, announce=None, stocklist=None,
-               backfill=None, budget=None, mywatch=None, scanner=None, risk=None, newsintel=None):
+               backfill=None, budget=None, mywatch=None, scanner=None, risk=None, newsintel=None, setups=None):
     """FastAPI app: static dashboard, JSON API, and /ws for incremental pushes.
 
     Local-only safety: requests must name a local Host (stops DNS-rebinding pages), POST bodies must
@@ -530,6 +530,8 @@ def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] =
             await run_in_threadpool(scanner.config_changed)   # the scanner follows (restarting itself if needed)
         if risk is not None and any(k.startswith("RISK_") for k in res["applied"] + res["restart"]):
             await run_in_threadpool(risk.config_changed)
+        if setups is not None and any(k.startswith(("SETUPS_", "RISK_LAST_ENTRY", "RISK_EXIT_TIME")) for k in res["applied"] + res["restart"]):
+            await run_in_threadpool(setups.config_changed)
         if newsintel is not None and any(k.startswith("NEWS_") for k in res["applied"] + res["restart"]):
             await run_in_threadpool(newsintel.config_changed)
         return res
@@ -564,6 +566,10 @@ def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] =
         from screener.news_intelligence.api import router as news_router
         app.include_router(news_router(newsintel, apply_settings=apply_and_save))
         newsintel.persist_with(lambda on: apply_and_save({"NEWS_ENABLED": bool(on)}))
+    if setups is not None:                             # Trade setups (screener/trade_setups/): a plugin
+        from screener.trade_setups.api import router as setups_router
+        app.include_router(setups_router(setups, apply_settings=apply_and_save))
+        setups.persist_with(lambda on: apply_and_save({"SETUPS_ENABLED": bool(on)}))
     if risk is not None:                               # Stop-loss and target levels (screener/risk_management/): a plugin
         from screener.risk_management.api import router as risk_router
         app.include_router(risk_router(risk, apply_settings=apply_and_save))
@@ -802,6 +808,8 @@ def main() -> None:
     scanner = IntradayScannerPlugin(engine, cfg, history_client_fn=scanner_history_client)
     from screener.risk_management import RiskManagementPlugin   # Stop-loss and target levels: OFF unless left ON
     risk = RiskManagementPlugin(engine, cfg, config.DATA_DIR / ("risk_trades.demo.json" if args.demo else "risk_trades.json"))
+    from screener.trade_setups import TradeSetupsPlugin         # Trade setups: OFF unless left ON
+    setups = TradeSetupsPlugin(engine, cfg)
     threading.Thread(target=engine.run_forever, args=(stop,), daemon=True, name="screener").start()
     if tokens is not None:
         tokens.start(stop)
@@ -820,9 +828,10 @@ def main() -> None:
     try:
         import uvicorn
         app = create_app(engine, cfg, settings_path, defaults, tokens=tokens, news=news, announce=announce,
-                         stocklist=stocklist, backfill=backfill, budget=budget, mywatch=mywatch, scanner=scanner, risk=risk, newsintel=newsintel)
+                         stocklist=stocklist, backfill=backfill, budget=budget, mywatch=mywatch, scanner=scanner, risk=risk, newsintel=newsintel, setups=setups)
         threading.Timer(3.0, scanner.start_if_enabled).start()   # left ON last time: it starts on its own
         threading.Timer(4.0, risk.start_if_enabled).start()
+        threading.Timer(5.0, setups.start_if_enabled).start()
         threading.Timer(2.0, newsintel.start_if_enabled).start()
         uvicorn.run(app, host=cfg.HOST, port=args.port, log_level="warning", ws_max_size=1 << 20,
                     log_config=None)                 # use our logging: JSON file, redaction
@@ -841,6 +850,10 @@ def main() -> None:
             newsintel.shutdown()
         except Exception:
             log.exception("News intelligence shutdown failed")
+        try:
+            setups.shutdown()
+        except Exception:
+            log.exception("Trade setups shutdown failed")
         try:
             risk.shutdown()
         except Exception:

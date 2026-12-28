@@ -27,7 +27,7 @@ GATES = {
 GROUPS = ["Universe and session", "Strategies", "Setup score", "Hard filters and votes", "Indicators and timeframes",
           "Candidates", "Alerts", "Refresh intervals", "Access token", "Dashboard", "News", "Breakout watch",
           "Announcements", "Stock list", "Dhan request limits and history backfill", "Signal scanner",
-          "Stop-loss and target levels"]
+          "Stop-loss and target levels", "Trade setups"]
 
 
 def F(key, label, type_, group, **kw) -> dict:
@@ -305,6 +305,7 @@ def _fields() -> list[dict]:
     ]
     f += _signal_scanner_fields(GROUPS[15])
     f += _risk_fields(GROUPS[16])
+    f += _setup_fields(GROUPS[17])
     for x in f:
         x.setdefault("restart", False)
     return f
@@ -418,6 +419,41 @@ def _risk_fields(g: str) -> list[dict]:
     f += [F(f"RISK_STOP_WEIGHTS.{k}", f"Automatic, stop weight: {n}", "int", g, min=0, max=100) for k, n in STOP_METHODS.items()]
     f += [F(f"RISK_TARGET_WEIGHTS.{k}", f"Automatic, target weight: {n}", "int", g, min=0, max=100) for k, n in TARGET_METHODS.items()]
     return f
+
+
+def _setup_fields(g: str) -> list[dict]:
+    """Settings → Trade setups (screener/trade_setups/): all apply while the app runs."""
+    from .trade_setups.config import STOP_METHODS, STRATEGIES, WEIGHTS
+    f = [F("SETUPS_ENABLED", "Trade setups ON", "bool", g, help="recommendations only: no order is ever placed. The entry cut-off and square-off times are those of the stop-loss levels")]
+    tf = [("enabled", "ON", "bool", {}), ("direction", "direction", "choice", {"options": ["both", "long", "short"]}),
+          ("rvol_min", "5-min RVOL at least (×)", "float", {"min": 0, "max": 20}), ("adx_min", "ADX threshold", "float", {"min": 0, "max": 100}),
+          ("adx_required", "ADX threshold is mandatory", "bool", {"help": "off: ADX only counts in the confidence"}),
+          ("require_vwap", "price beyond VWAP is mandatory", "bool", {}), ("require_trend", "15-min trend is mandatory", "bool", {}),
+          ("require_rs", "stronger (weaker) than Nifty and the sector is mandatory", "bool", {}),
+          ("start", "signals from (IST)", "time", {}), ("until", "no new signal after (IST)", "time", {}),
+          ("consol_bars", "consolidation (candles)", "int", {"min": 2, "max": 30}), ("consol_max_atr", "consolidation range at most (× ATR)", "float", {"min": 0.5, "max": 20}),
+          ("pullback_bars", "pullback within the last (candles)", "int", {"min": 2, "max": 30}),
+          ("buffer_atr", "entry trigger beyond the candle (× ATR)", "float", {"min": 0, "max": 2}),
+          ("max_extension_atr", "not chased beyond the trigger by more than (× ATR)", "float", {"min": 0, "max": 5}),
+          ("expiry_min", "setup expires after (min)", "int", {"min": 1, "max": 240}), ("retest", "also enter on a retest of the level", "bool", {}),
+          ("entry_volume", "1-min volume at the entry at least (× the 20 before, 0 = off)", "float", {"min": 0, "max": 20}),
+          ("stop_method", "stop-loss from", "choice", {"options": list(STOP_METHODS)}), ("stop_buffer_atr", "stop-loss buffer (× ATR)", "float", {"min": 0, "max": 3}),
+          ("min_rr", "minimum reward to target 2 : risk", "float", {"min": 0.1, "max": 10}),
+          ("t1", "target 1 (× risk)", "float", {"min": 0.1, "max": 20}), ("t2", "target 2 (× risk)", "float", {"min": 0.1, "max": 20}), ("t3", "target 3 (× risk)", "float", {"min": 0.1, "max": 20})]
+    for k, n in STRATEGIES.items():
+        for name, label, typ, kw in tf:
+            if (k == "pullback" and name in ("consol_bars", "consol_max_atr", "retest")) or (k != "pullback" and name == "pullback_bars"):
+                continue
+            f.append(F(f"SETUPS_STRATEGIES.{k}.{name}", f"{n}: {label}", typ, g, **kw))
+    f += [F("SETUPS_MIN_CONFIDENCE", "Follow only signals with a confidence of at least", "int", g, min=0, max=100),
+          F("SETUPS_BOOK_1", "Share booked at target 1 (0-1)", "float", g, min=0.05, max=0.9), F("SETUPS_BOOK_2", "Share booked at target 2 (0-1)", "float", g, min=0.05, max=0.9),
+          F("SETUPS_BREAKEVEN", "After target 1 the stop moves to the entry", "bool", g), F("SETUPS_TRAIL", "After target 1 the stop follows", "choice", g, options=["ema9", "swing", "off"]),
+          F("SETUPS_ATR_STOP_MULT", "Stop method atr: × ATR", "float", g, min=0.5, max=5), F("SETUPS_MIN_STOP_ATR", "Stop at least this far (× ATR)", "float", g, min=0.1, max=5),
+          F("SETUPS_MAX_STOP_PCT", "Stop at most this far (% of the price)", "float", g, min=0.1, max=20),
+          F("SETUPS_MAX_PER_DAY", "Setups per stock, strategy and direction a day", "int", g, min=1, max=20),
+          F("SETUPS_WATCH_MAX", "List at most this many setups still waiting for a signal", "int", g, min=0, max=500),
+          F("SETUPS_KEEP_MINUTES", "Finished setups stay in the table (min)", "int", g, min=0, max=400), F("SETUPS_REFRESH_SECONDS", "Check prices every (s)", "float", g, min=0.5, max=30)]
+    return f + [F(f"SETUPS_WEIGHTS.{k}", f"Confidence weight: {k.replace('_', ' ')}", "int", g, min=0, max=100) for k in WEIGHTS]
 
 
 FIELDS = _fields()
@@ -606,6 +642,17 @@ def cross_checks(cfg) -> dict[str, str]:
         errs["RISK_MAX_TARGET_ATR"] = "must be above the minimum distance"
     if not "09:15" < getattr(cfg, "RISK_LAST_ENTRY", "14:45") < getattr(cfg, "RISK_EXIT_TIME", "15:15") <= "15:30":
         errs["RISK_EXIT_TIME"] = "the last entry must be after 09:15 and before the square-off, which is at 15:30 at the latest"
+    for k, x in (getattr(cfg, "SETUPS_STRATEGIES", None) or {}).items():
+        if not x["t1"] < x["t2"] < x["t3"]:
+            errs[f"SETUPS_STRATEGIES.{k}.t2"] = "the targets must grow: target 1 < 2 < 3"
+        elif x["min_rr"] > x["t2"]:
+            errs[f"SETUPS_STRATEGIES.{k}.min_rr"] = "can't be above target 2, or nothing would ever qualify"
+        if x["start"] >= x["until"]:
+            errs[f"SETUPS_STRATEGIES.{k}.until"] = "must be after the start"
+    if getattr(cfg, "SETUPS_BOOK_1", 0) + getattr(cfg, "SETUPS_BOOK_2", 0) > 1:
+        errs["SETUPS_BOOK_2"] = "targets 1 and 2 together can book at most the whole position (1)"
+    if sum((getattr(cfg, "SETUPS_WEIGHTS", None) or {"x": 1}).values()) <= 0:
+        errs["SETUPS_WEIGHTS.rvol"] = "at least one weight must be above 0"
     r = cfg.ALERT_RULES.get("rvol_cross", {})
     if r.get("rearm_below", 0) >= r.get("threshold", 1):
         errs["ALERT_RULES.rvol_cross.rearm_below"] = "must be below the threshold"
@@ -666,7 +713,7 @@ def apply(cfg, changes: dict, defaults: dict, reset: list[str] | None = None) ->
               "SIGNAL_SCANNER_STRONG_SCORE", "SIGNAL_SCANNER_ADX_MIN", "SIGNAL_SCANNER_ADX_STRONG",
               "SIGNAL_SCANNER_RSI_OVERSOLD", "SIGNAL_SCANNER_RSI_LEVEL", "SIGNAL_SCANNER_RSI_OVERBOUGHT",
               "SIGNAL_SCANNER_WEIGHTS", "RISK_STOP_WEIGHTS", "RISK_TARGET_WEIGHTS", "RISK_MIN_TARGET_ATR",
-              "RISK_MAX_TARGET_ATR", "RISK_LAST_ENTRY", "RISK_EXIT_TIME",
+              "RISK_MAX_TARGET_ATR", "RISK_LAST_ENTRY", "RISK_EXIT_TIME", "SETUPS_STRATEGIES", "SETUPS_BOOK_1", "SETUPS_BOOK_2", "SETUPS_WEIGHTS",
               "NEWS_RELEVANCE_WEIGHTS", "NEWS_CRITICAL_VALUE_CR", "NEWS_HIGH_VALUE_CR"):
         if hasattr(cfg, k):
             setattr(trial, k, copy.deepcopy(getattr(cfg, k)))
