@@ -157,6 +157,12 @@ def test_the_how_to_read_guide_is_in_the_gear_menu(stack):
     for col in ("Setup score", "Strategies", "RVOL day · 5m", "vs Sector", "Sector RS", "MACD", "RSI", "DMI · ADX",
                 "VWAP %", "EMA 5m", "Break"):
         assert f"<th>{col}</th>" in page, col
+    import re
+    ids = re.findall(r'id="([^"]+)"', page)
+    assert len(ids) == len(set(ids)) and set(re.findall(r'href="#([^"]+)"', page)) <= set(ids)      # every link lands somewhere
+    for part in ("header", "sectors", "levels", "votes", "watch", "setups", "chart", "plan", "alerts", "news", "ann", "mine",
+                 "signals", "backfill", "backtests", "keys"):                                       # every part of the dashboard is explained
+        assert part in ids, part
     menu = cl.get("/").text
     item = next(line for line in menu.splitlines() if 'href="/how-to-read"' in line)
     assert 'role="menuitem"' in item and 'target="_blank"' in item and 'rel="noopener"' in item and ">How to read<" in item

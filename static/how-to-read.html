@@ -113,33 +113,124 @@
   .slabel.watch { background: var(--warn-bg); color: var(--warn); }
   .denom { color: var(--muted); font-size: 10.5px; margin-left: 2px; }
   .sym { font-weight: 700; border-bottom: 1px dotted var(--muted); }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--chip); color: var(--muted); white-space: nowrap; }
+  .pill.live { background: var(--bull-bg); color: var(--bull); } .pill.bad { background: var(--bear-bg); color: var(--bear); } .pill.warn { background: var(--warn-bg); color: var(--warn); }
+  .pill.info { background: var(--accent-soft); color: var(--accent); }
+  .pill.active { background: #1f6feb; color: #fff; } .pill.pending { background: #f2c94c; color: #3a2c00; }
+  .sev { display: inline-block; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 6px; letter-spacing: .03em; }
+  .sev.critical { background: var(--bear); color: var(--panel); } .sev.high { background: var(--warn); color: var(--panel); }
+  .sev.medium { background: var(--chip); color: var(--text); border: 1px solid var(--border); } .sev.low { background: var(--chip); color: var(--muted); }
+  .tag.warnt { background: var(--warn-bg); color: var(--warn); font-weight: 600; }
+  nav.toc { align-items: center; } nav.toc b { font-size: 12.5px; color: var(--muted); min-width: 118px; }
+  h2.part { font-size: 23px; margin-top: 46px; padding-top: 18px; border-top: 2px solid var(--border); }
+  @media (max-width: 680px) { .doc td:first-child, .doc .pill { white-space: normal; } nav.toc b { min-width: 100%; } }
 </style>
 </head>
 <body>
 <main>
 
 <div class="topbar"><a class="btnlink" href="/">← Dashboard</a><a class="btnlink" href="/settings">Settings</a></div>
-<h1>Reading the candidates table</h1>
-<p class="sub">What every column of the screener's <strong>All candidates</strong> table means, and what its colours say.
-  The sample cells are drawn with the dashboard's own styles, using rows from a real screen. How a stock gets into the table at all (the filters and the scan)
-  is described in <code>docs/how-stocks-are-selected.html</code> in the project folder.</p>
+<h1>How to read the screener</h1>
+<p class="sub">What everything on the dashboard means: the header, the tables and their colours, the chart, the alerts and each of the windows.
+  Sample cells are drawn with the dashboard's own styles.</p>
 
-<div class="note">The numbers below are the <strong>default</strong> thresholds from <code>config.py</code>; the Settings page can change
-  them. The dashboard's own <em>How to read this</em> panel (below the tables) always uses your current settings, and hovering
-  any cell shows the exact values behind it. The score ranks setups. <strong>It is not a probability of profit</strong>, and these
-  thresholds haven't been backtested.</div>
+<div class="note"><strong>For learning only.</strong> The screener finds stocks that match fixed rules. It never places an order, and no score, confidence or
+  relevance on it is a chance of profit. Numbers on this page are the <strong>default</strong> settings; if you changed any in <a href="/settings">Settings</a>, yours apply.
+  The dashboard's own <em>How to read this</em> panel (below the tables) shows your current values, and hovering most cells shows the exact numbers behind them.</div>
 
-<nav class="toc" aria-label="Sections">
-  <a href="#glance">The table</a><a href="#colours">Colours</a><a href="#rows">Row markers</a>
+<nav class="toc" aria-label="Start here"><b>Start here</b>
+  <a href="#day">A trading day</a><a href="#header">The header</a><a href="#layout">The page, top to bottom</a><a href="#scores">Which score is which</a><a href="#stops">Which stop-loss is which</a></nav>
+<nav class="toc" aria-label="Candidates table"><b>Candidates table</b>
+  <a href="#glance">At a glance</a><a href="#colours">Colours</a><a href="#rows">Row markers</a>
   <a href="#c-rank">#</a><a href="#c-symbol">Symbol</a><a href="#c-sector">Sector</a><a href="#c-score">Setup score</a>
   <a href="#c-strat">Strategies</a><a href="#c-price">LTP · Chg %</a><a href="#c-rvol">RVOL</a><a href="#c-vs">vs Sector</a>
   <a href="#c-srs">Sector RS</a><a href="#c-macd">MACD</a><a href="#c-rsi">RSI</a><a href="#c-dmi">DMI · ADX</a>
-  <a href="#c-vwap">VWAP %</a><a href="#c-ema">EMA 5m</a><a href="#c-break">Break · Since</a><a href="#example">One row, end to end</a>
-</nav>
+  <a href="#c-vwap">VWAP %</a><a href="#c-ema">EMA 5m</a><a href="#c-break">Break · Since</a><a href="#example">One row, end to end</a></nav>
+<nav class="toc" aria-label="Other tabs and tables"><b>Other tables</b>
+  <a href="#sectors">Sector strength</a><a href="#levels">Stop-loss and target columns</a><a href="#votes">Bullish / Bearish</a><a href="#neutral">Neutral &amp; filtered</a><a href="#watch">Breakout watch</a><a href="#setups">Trade setups</a></nav>
+<nav class="toc" aria-label="Chart and alerts"><b>Chart and alerts</b>
+  <a href="#chart">Stock chart</a><a href="#plan">Stop loss &amp; target strip</a><a href="#alerts">Alerts</a></nav>
+<nav class="toc" aria-label="Windows"><b>Windows</b>
+  <a href="#news">📰 News</a><a href="#ann">📢 Announcements</a><a href="#mine">★ My watchlist</a><a href="#signals">📡 Signals</a></nav>
+<nav class="toc" aria-label="Behind the scenes"><b>Behind it</b>
+  <a href="#settings">Settings</a><a href="#backfill">Nightly backfill</a><a href="#backtests">Backtests</a><a href="#keys">Keyboard</a><a href="#words">Words used</a><a href="#wrong">Something looks wrong</a></nav>
+
+<!-- ======================================================================================== -->
+<h2 id="day">A trading day with the screener</h2>
+<div class="card scroll"><table class="doc">
+  <thead><tr><th>Time (IST)</th><th>What happens</th><th>What to look at</th></tr></thead>
+  <tbody>
+    <tr><td>Before 09:15</td><td>Daily history loads. New company filings are read every 15 minutes from 05:00, news every 5 minutes.</td><td><a href="#ann">📢 Announcements</a> and <a href="#news">📰 News</a> for the day's stories</td></tr>
+    <tr><td>09:15–09:30</td><td>The opening range forms. Prices are live, but few indicators have today's candles yet.</td><td><a href="#sectors">Sector strength</a>; mostly wait</td></tr>
+    <tr><td>09:30–14:45</td><td>Each 5-minute candle that completes updates the indicators, strategies and setups.</td><td>Candidate tabs, <a href="#watch">Breakout watch</a>, <a href="#setups">Trade setups</a>, <a href="#alerts">alerts</a></td></tr>
+    <tr><td>14:45</td><td>Too late for a new intraday trade: stop-loss levels turn Invalid and no new setup is entered.</td><td>Only trades already open</td></tr>
+    <tr><td>15:15</td><td>Square-off time: open setups are closed on paper, trades you marked ✓ show <em>Square off</em>.</td><td>Your own positions, at your broker</td></tr>
+    <tr><td>After 15:30</td><td>Prices stop. Filings made during the day arrive.</td><td><a href="#setups">Saved signals and results</a></td></tr>
+    <tr><td>From 21:00</td><td>The <a href="#backfill">nightly backfill</a> completes the candle history.</td><td>Leave the app running</td></tr>
+  </tbody></table></div>
+
+<h2 id="header">The header</h2>
+<div class="card scroll"><table class="doc">
+  <thead><tr><th>You see</th><th>Means</th></tr></thead>
+  <tbody>
+    <tr><td><span class="pill">market open · 10:12:05 IST</span></td><td>Market phase and clock: pre-open, open, closed or holiday.</td></tr>
+    <tr><td><span class="pill">NIFTY 50 25,968 <span class="up">+0.31%</span></span></td><td>The index every “vs NIFTY” number compares with.</td></tr>
+    <tr><td><span class="pill live">Dhan feed live</span></td><td>The price stream, how many stocks it covers and the last tick. <em>reconnecting</em> or <em>stopped</em>: prices aren't moving.</td></tr>
+    <tr><td><span class="pill">token 14 h left</span></td><td>Time left on your Dhan access token.</td></tr>
+    <tr><td><span class="pill">Dhan 34%</span></td><td>How much of Dhan's request limit is used. Amber from 80%, red while requests are paused. Click for details.</td></tr>
+    <tr><td><span class="pill bad">DATA STALE</span></td><td>Shown only when something is wrong: prices are old, the feed is disconnected, or <em>INDICATORS BEHIND</em>. <strong>Don't rely on the screen while it shows.</strong></td></tr>
+    <tr><td><span class="pill live">live push</span></td><td>How this page gets its updates. <em>polling</em> is the slower fallback and also works.</td></tr>
+    <tr><td><span class="pill">breadth <span class="up">▲ 812</span> <span class="down">▼ 1,204</span> · above VWAP 41%</span></td><td>How many stocks are up and down today, and the share trading above VWAP: is the whole market rising, or only a few stocks?</td></tr>
+    <tr><td>📡 📰 📢 ★</td><td>Open the <a href="#signals">Signals</a>, <a href="#news">News</a>, <a href="#ann">Announcements</a> and <a href="#mine">My watchlist</a> windows. The number is what you haven't read.</td></tr>
+    <tr><td>🔔 <span class="pill">2 high · 9 unread</span></td><td>Unread <a href="#alerts">alerts</a>. Click to open the alert bar at the bottom.</td></tr>
+    <tr><td>⚙</td><td>Sound and notifications, alert settings, Settings, Backtests and this page.</td></tr>
+  </tbody></table></div>
+
+<h2 id="layout">The page, top to bottom</h2>
+<div class="card"><ol style="margin:6px 0;padding-left:22px">
+  <li><strong>Search:</strong> finds any stock in the scan, also one that is in no table, and shows its readings.</li>
+  <li><strong>Sector strength:</strong> which sectors beat the market (<a href="#sectors">details</a>).</li>
+  <li><strong>Enable Automatic Stop-Loss / Target Price Identification:</strong> adds price levels to the tables (<a href="#levels">details</a>).</li>
+  <li><strong>Filters:</strong> sector, strategy, minimum setup score, minimum Day RVOL, change %, direction. They only hide rows: strategies and alerts don't change. <em>Clear</em> removes them.
+    If a table looks too short, check them first.</li>
+  <li><strong>Tabs:</strong> All candidates, one tab per strategy, Bullish / Bearish (votes), Breakout watch and Trade setups. The number is how many stocks are in it now.</li>
+  <li><strong>Candidate changes:</strong> the log of stocks that started or stopped qualifying.</li>
+  <li><strong>Neutral &amp; filtered</strong> and <strong>How to read this</strong> (your current settings). <em>Data errors</em> appears only when there are some.</li>
+  <li><strong>Alert bar</strong> at the bottom edge.</li>
+</ol>
+<p>In most tables: click a header to sort, again to reverse, a third time for the normal order.</p></div>
+
+<h2 id="scores">Which score is which</h2>
+<p>Several parts have a number up to 100. They measure different things, so never compare one with another.</p>
+<div class="card scroll"><table class="doc">
+  <thead><tr><th>Number</th><th>Where</th><th>What it says</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Setup score</strong> 0–100</td><td>Candidate tables</td><td>How many of the things the scanner looks for line up now, for buying</td></tr>
+    <tr><td><strong>Vote score</strong> 0–9</td><td>Bullish / Bearish</td><td>7 direction votes + 2 strength points, for either direction</td></tr>
+    <tr><td><strong>Confidence</strong> 0–100</td><td>Stop-loss and target columns</td><td>How well the stop and target are supported by levels and methods</td></tr>
+    <tr><td><strong>Confidence</strong> 0–100</td><td>Trade setups</td><td>How many indicators agree with that setup's direction</td></tr>
+    <tr><td><strong>Score</strong> 0–100</td><td>📡 Signals window</td><td>How well a candlestick pattern is confirmed</td></tr>
+    <tr><td><strong>Relevance</strong> 0–100</td><td>📰 News</td><td>How much a story concerns a company</td></tr>
+  </tbody></table>
+<p class="muted" style="font-size:13.5px">None of them is a probability of profit.</p></div>
+
+<h2 id="stops">Which stop-loss is which</h2>
+<p>Three parts work out a stop-loss and target, each with its own rules, so they can show different prices for the same stock. Use one of them for a trade; don't mix a stop from one with a target from another.</p>
+<div class="card scroll"><table class="doc">
+  <thead><tr><th>Part</th><th>Use it for</th><th>Entry price</th></tr></thead>
+  <tbody>
+    <tr><td><a href="#plan">Strip in the chart</a></td><td>Your own trade idea: you choose buy or sell, entry and ratio</td><td>What you type</td></tr>
+    <tr><td><a href="#levels">Columns in the tables</a></td><td>Seeing at a glance whether a listed stock has a sensible stop and target</td><td>The current price</td></tr>
+    <tr><td><a href="#setups">Trade setups</a></td><td>Following a complete setup from signal to exit</td><td>A trigger that price must cross first</td></tr>
+  </tbody></table></div>
+
+<h2 class="part">The candidates table</h2>
+<p class="sub">Every column of <strong>All candidates</strong> and the three strategy tabs. The examples come from a real screen. How a stock gets into the table at all
+  (the filters and the scan) is described in <code>docs/how-stocks-are-selected.html</code> in the project folder.</p>
 
 <!-- ======================================================================================== -->
 <h2 id="glance">The table at a glance</h2>
-<p>Five rows from your screen. Ranks look out of order when the table is sorted by another column (an arrow next to a
+<p>Five rows from a real screen. Ranks look out of order when the table is sorted by another column (an arrow next to a
   header marks the sort column); click <strong>#</strong> to go back to rank order.</p>
 <div class="card scroll" style="padding:6px 8px">
 <table class="dash">
@@ -278,7 +369,7 @@
     <div><span class="sym">KIRLPNU</span><span class="st weakening">weakening</span></div>
     <div><span class="sym">XYZ</span><span class="tag">SM</span></div></div>
   <div><div class="label">Column</div><h3>Symbol</h3>
-    <p>The NSE symbol. <strong>Click it</strong> for the chart and every strategy check with its value and pass/fail.</p>
+    <p>The NSE symbol. <strong>Click it</strong> for the <a href="#chart">chart</a>. To see which strategy checks pass or fail, hover the tags in the <em>Strategies</em> column.</p>
     <ul>
       <li>A grey series tag means the stock isn't a normal EQ share: <em>SM</em> = SME platform (traded in lots), <em>BE / BZ</em> = trade-for-trade
         (delivery only, <strong>no intraday</strong>), <em>ST / SZ</em> = SME trade-for-trade.</li>
@@ -540,13 +631,240 @@
   <p>The orange RSI and the fading BRK/LDR tags are the table's reasons for caution on an otherwise strong row.</p>
 </div>
 
-<div class="note">A high score means <em>many indicators agree right now</em>, not that the price will go up. The thresholds are starting
-  rules from the spec, not tested ones: the <a href="/backtests">Backtests</a> page (and <code>backtest.py</code>) is where
-  you can check whether a setup has actually paid off on past data.</div>
+<h2 class="part">The other tables</h2>
 
-<p class="muted" style="font-size:13px;margin-top:24px">Thresholds as of December 2026, from <code>config.py</code> (<code>STRATEGIES</code>,
-  <code>SCORE_WEIGHTS</code>, <code>SCORE_BOUNDS</code>, <code>SCORE_LABELS</code>, <code>CANDIDATE_*</code>). If you change them in <a href="/settings">Settings</a>,
-  the dashboard's <em>How to read this</em> panel (below the tables) shows the new values; this page doesn't.</p>
+<h2 id="sectors">Sector strength</h2>
+<div class="card">
+  <p>Each sector's return <em>minus</em> NIFTY 50's, both measured from the same start time to now. Sorted by the day's number, the strongest first.</p>
+  <div class="scroll"><table class="doc"><thead><tr><th>Column</th><th>Means</th></tr></thead><tbody>
+    <tr><td>Measured by</td><td>The NSE sector index, or the median of the sector's liquid stocks when there is no index (then <em>Index</em> is “—”)</td></tr>
+    <tr><td>Day %</td><td>The sector's own change today</td></tr>
+    <tr><td>RS 5m … RS day</td><td>Ahead of NIFTY (<span class="up">+</span>) or behind (<span class="down">−</span>) over the last 5, 15, 30, 60 minutes and the day. A good day number with negative short ones is a sector that is losing its lead</td></tr>
+    <tr><td>State</td><td><em>outperforming, falling less than Nifty</em> means it beats the market but is <strong>still going down</strong></td></tr>
+    <tr><td>Stocks ▲/▼</td><td>How many of its stocks are up and down: a broad move, or a few big names?</td></tr>
+  </tbody></table></div></div>
+
+<h2 id="levels">Stop-loss and target columns</h2>
+<div class="card">
+  <p>Tick <strong>Enable Automatic Stop-Loss / Target Price Identification</strong> above the tables and these columns appear after <em>Chg %</em>. Strategy candidates are treated as BUY; in the Bullish / Bearish
+    tables the direction follows the votes. <em>Methods and limits</em> chooses how levels are found; changes apply at once.</p>
+  <div class="scroll"><table class="doc"><thead><tr><th>Column</th><th>Means</th></tr></thead><tbody>
+    <tr><td>Entry</td><td>BUY or SELL and the current price it is worked out from</td></tr>
+    <tr><td>Stop-loss, Target 1, Target 2</td><td>Suggested prices, on the stock's own price step. Hover for the reasons</td></tr>
+    <tr><td>Risk / share, Reward / share</td><td>Entry to stop, and entry to target 1, in rupees</td></tr>
+    <tr><td>RRR</td><td>Reward for each 1 of risk. 1:2 = you could gain twice what you risk. Under 1:2 the setup is Invalid</td></tr>
+    <tr><td>SL method, Target method</td><td>Which rule gave the price: swing, VWAP, EMA, ATR or breakout candle; support / resistance, Fibonacci, risk-reward or chart pattern</td></tr>
+    <tr><td>SL distance %</td><td>How far the stop is. More than 2% is refused</td></tr>
+    <tr><td>Confidence</td><td>High 85+, Good 70+, Moderate 50+, Low below: how well the levels are supported</td></tr>
+    <tr><td>Trade status</td><td><span class="pill live">Valid</span> all rules met · <span class="pill bad">Invalid</span> no acceptable stop and target now (hover for why; common in quiet markets) ·
+      <span class="pill">Pending</span> data missing or old · <span class="pill info">Entered</span> you marked it · <span class="pill bad">Square off</span> it's past 15:15</td></tr>
+  </tbody></table></div>
+  <p><strong>✓</strong> on a Valid row notes that <em>you</em> took the trade: its levels are frozen for the day, so the stop can't move away from you. It is a note, not an order; <strong>×</strong> removes it.
+    Greyed numbers in italics are old ones: the feature is switched off.</p></div>
+
+<h2 id="votes">Bullish / Bearish (votes)</h2>
+<div class="card">
+  <p>A simpler view, for both directions. Seven indicators each vote bullish or bearish: price vs VWAP, MACD vs its signal, +DI vs −DI, stock vs NIFTY (±0.2), price vs the opening range, and the EMA stacks on 5-minute and
+    daily candles. <strong>At least 4 votes on one side</strong> (and more than the other) put a stock in that table. Columns that aren't in the candidates table:</p>
+  <div class="scroll"><table class="doc"><thead><tr><th>Column</th><th>Means</th></tr></thead><tbody>
+    <tr><td>Vote score</td><td>Votes, plus a point for ADX ≥ 20 and one for Day RVOL ≥ 1.5×. At most 9. <span class="dash"><span class="tag" style="background:var(--accent);color:var(--panel)">TOP</span></span> marks the best 5 on each side</td></tr>
+    <tr><td>RS</td><td>The stock's change today minus NIFTY 50's</td></tr>
+    <tr><td>EMA day</td><td>Like <em>EMA 5m</em>, on daily candles: the longer trend</td></tr>
+    <tr><td>Bar RVOL</td><td>The last 1-minute candle against the 20 before it. <strong>⚡</strong> = a volume spike above 2.5×</td></tr>
+    <tr><td class="dash"><span class="tag bo-up">↑↑</span> <span class="tag warnt">↑↓</span> <span class="tag bo-down">↓↑</span> <span class="tag">↓↓</span></td><td>First arrow price, second volume, over the last 3 minutes. ↑↑ a rise with volume behind it · ↑↓ a rise on falling volume: caution ·
+      ↓↑ strong selling · ↓↓ weak selling</td></tr>
+    <tr><td>OR</td><td>Price against the first 15 minutes' range: ▲ above, ▼ below, ↔ inside, … still forming</td></tr>
+    <tr><td>Tags beside the symbol</td><td>Levels crossed today, e.g. <span class="dash"><span class="tag bo-up">PDH ↑</span></span> previous day's high; <em>+2</em> = two more, hover to see them</td></tr>
+  </tbody></table></div></div>
+
+<h2 id="neutral">Neutral &amp; filtered</h2>
+<div class="card"><p>Everything else, with the reason under <strong>Why here</strong>: <em>mixed</em> votes, or a hard filter it fails (by default a daily ATR under 1.5%, too quiet to trade; also your price or turnover limits if you set them).
+  A stock you expected in the tables is usually explained here.</p></div>
+
+<h2 id="watch">Breakout watch</h2>
+<div class="card">
+  <p>A heads-up <em>before</em> a possible breakout. It isn't a buy signal: many of these break down instead.</p>
+  <div class="scroll"><table class="doc"><thead><tr><th>Signal</th><th>Means</th></tr></thead><tbody>
+    <tr><td><span class="pill warn">COILING</span></td><td>Within 1.5% below a level that has been tested at least twice, while the candles have shrunk to half their earlier size</td></tr>
+    <tr><td><span class="pill info">PRESSING</span></td><td>Within 0.3% below the level, volume picking up (1.2×), price above VWAP</td></tr>
+  </tbody></table></div>
+  <ul>
+    <li><strong>The level</strong> is the opening-range high, yesterday's high, the 52-week high or today's high.</li>
+    <li><strong>What followed:</strong> each signal is measured for 10 minutes. ✓ broke, ✗ no break. <em>Best / worst</em> are the highest and lowest prices in that time.</li>
+    <li><strong>Hit rate:</strong> how many broke. Wait for 2–3 weeks of signals before reading anything into it, and compare the worst moves with the best.</li>
+  </ul></div>
+
+<h2 id="setups">Trade setups</h2>
+<div class="card">
+  <p>Finds complete LONG and SHORT setups and follows each to its end, on paper. Tick <strong>Find trade setups</strong> to start; it is off until you do. The 15-minute chart gives the trend, a completed 5-minute candle gives the
+    signal, and price must then cross a trigger.</p>
+  <div class="scroll"><table class="doc"><thead><tr><th>Strategy</th><th>Looks for</th></tr></thead><tbody>
+    <tr><td>Morning Breakout</td><td>A strong close beyond the morning's high or low after a pause, on at least 2× volume, until 11:30</td></tr>
+    <tr><td>Pullback Continuation</td><td>A trend that comes back to EMA 9, EMA 20 or VWAP and turns with a reversal candle, on 1.5× volume</td></tr>
+    <tr><td>High-Volume Breakout</td><td>A break of the day's high or low after a tight pause, on 2.5× volume, stronger (or weaker) than NIFTY and its sector</td></tr>
+  </tbody></table></div>
+  <h3 style="margin-top:12px">Entry status</h3>
+  <div class="scroll"><table class="doc"><tbody>
+    <tr><td><span class="pill">○ Watching</span></td><td>The conditions agree, but there is no signal yet. Nothing to do. The best 40 are listed</td></tr>
+    <tr><td><span class="pill pending">◔ Pending</span></td><td>The signal is confirmed. It becomes an entry <strong>only if price crosses the entry trigger</strong>. <em>Pending retest</em>: price jumped too far, so it waits for it to come back</td></tr>
+    <tr><td><span class="pill active">● Active</span></td><td>The trigger was crossed. <em>T1 hit</em>: half is booked and the stop has moved to the entry price. <em>T2 hit</em>: another 30%</td></tr>
+    <tr><td><span class="pill">■ Closed</span></td><td>Finished, with the reason: stop, trailing stop, target 3 or square-off</td></tr>
+    <tr><td><span class="pill">– Expired · Missed · Cancelled</span></td><td>Never entered: the trigger wasn't reached in time, price ran past it, or the setup broke. Hover for the reason</td></tr>
+  </tbody></table></div>
+  <h3 style="margin-top:12px">The prices</h3>
+  <ul>
+    <li><strong>Signal price:</strong> the close of the signal candle. <em>Not</em> an entry.</li>
+    <li><strong>Entry trigger:</strong> the price that must be crossed. <strong>Entry price:</strong> what was payable when it was.</li>
+    <li><strong>CMP:</strong> the price now.</li>
+    <li><strong>Result</strong> is in <strong>R</strong>, multiples of the risk: −1R = the stop was hit, +2R = gained twice the risk. <em>net</em> is after approximate costs.</li>
+  </ul>
+  <p>Click a row for its reasons, confidence parts and timeline. <em>Why isn't it listed?</em> explains any stock that was checked. <em>Saved signals and results</em> keeps the record.</p>
+  <p class="note"><strong>Tested on past data, all three strategies lost money after costs with the default settings</strong> (December 2026: about ₹124 per ₹1,00,000 trade on NIFTY 50 over a year). Use the tab to learn, not as a reason to trade.</p></div>
+
+<h2 class="part">The chart and the alerts</h2>
+
+<h2 id="chart">Stock chart</h2>
+<div class="card">
+  <p>Click any symbol. Choose 1m, 5m or 15m candles; move over the chart to read every value at that candle.</p>
+  <div class="scroll"><table class="doc"><thead><tr><th>Panel</th><th>Shows</th></tr></thead><tbody>
+    <tr><td>Candles</td><td>Price, with VWAP and EMA 9, 20, 50 and 200. An EMA too far away to fit is named in the title instead</td></tr>
+    <tr><td>Volume</td><td>The line is the <em>usual</em> volume for that time of day; a bar above it is busier than normal</td></tr>
+    <tr><td>RVOL</td><td>Volume ÷ usual. Dashed lines at 1× (normal) and 2× (high)</td></tr>
+    <tr><td>MACD, RSI, ADX</td><td>The same indicators as in the tables, over time</td></tr>
+  </tbody></table></div>
+  <p>The chart reloads a few seconds after each of its candles closes, so <strong>it doesn't move tick by tick</strong>; the price in its header is newer. Small differences of a few paise from other charting sites are normal.
+    <strong>☆ Add to My watchlist</strong> follows the stock.</p></div>
+
+<h2 id="plan">Stop loss &amp; target strip (in the chart)</h2>
+<div class="card">
+  <p>A calculator for your own idea. Choose <strong>Buy</strong> or <strong>Sell</strong>, type your <strong>entry</strong> (until then it follows the price) and set the <strong>risk : reward</strong> (1 : 2 to start). The three prices are drawn on the chart.</p>
+  <ul>
+    <li><strong>Stop, Auto:</strong> just beyond the nearest chart level 1–3 × ATR from the entry, or 1.5 × ATR when there is none. <em>ATR only</em> and <em>My own price</em> are the other choices.</li>
+    <li><strong>Target:</strong> the risk × your ratio. It comes only from the ratio, not from the chart.</li>
+    <li><strong>⚠</strong> a level stands before the target, it's after 14:45, or the target is too far for the time left today.</li>
+  </ul></div>
+
+<h2 id="alerts">Alerts</h2>
+<div class="card">
+  <p>An alert is made when something <em>changes</em>, and is saved. The bar at the bottom shows the newest; click it or press <kbd>A</kbd> for the list, with filters and older days.</p>
+  <div class="scroll"><table class="doc"><thead><tr><th>Severity</th><th>What</th></tr></thead><tbody>
+    <tr><td><span class="sev critical">CRITICAL</span></td><td>The data can't be trusted: feed down, prices stale, Dhan login refused</td></tr>
+    <tr><td><span class="sev high">HIGH</span></td><td>A stock qualifies for Strong Momentum or Early Breakout, its score crosses 80, or a breakout is confirmed or backed by volume</td></tr>
+    <tr><td><span class="sev medium">MEDIUM</span></td><td>One indicator event: RVOL above 2.5×, a MACD cross, VWAP reclaimed or lost, an unconfirmed breakout, a ⚡ volume spike, PRESSING</td></tr>
+    <tr><td><span class="sev low">LOW</span></td><td>Information: a candidate removed or back, COILING, the backfill finished</td></tr>
+  </tbody></table></div>
+  <ul>
+    <li><strong>Breakout alert:</strong> price crossed the opening range, yesterday's high or low, or the 52-week high or low by 0.05%. <em>Confirmed</em> = at least 4 of MACD, DMI, ADX, RVOL and VWAP agree. Once per level per day.</li>
+    <li><strong>Mark as read</strong> on an alert, or <em>Mark all shown as read</em>. The 🔔 number goes down; nothing else changes.</li>
+    <li><strong>Sound</strong> is off until you switch it on (⚙ → <em>Enable sound &amp; notifications</em>). A high chime is bullish, a lower one bearish, a double one critical. <em>Alert settings</em> chooses which alerts pop up or play.</li>
+  </ul></div>
+
+<h2 class="part">The windows</h2>
+<p>All four open from their header icon and go back to it. Drag them by the title bar. Items stay unread until you press <em>Mark as read</em>.</p>
+
+<h2 id="news">📰 News Intelligence</h2>
+<div class="card">
+  <p>World and India news, read every 5 minutes and turned into events, with the NSE stocks each may concern. One alert per event, however many papers report it.</p>
+  <div class="scroll"><table class="doc"><thead><tr><th>Tab</th><th>Shows</th></tr></thead><tbody>
+    <tr><td>Alerts</td><td>Events important enough for an alert, unread first</td></tr>
+    <tr><td>Possible stocks</td><td>Every stock the current news may concern, best match first</td></tr>
+    <tr><td>News details</td><td>One event: what, how certain, amounts, places, stocks with reasons, every article</td></tr>
+    <tr><td>High impact, India, Global, Company, Sector</td><td>Events of that kind</td></tr>
+    <tr><td>All headlines</td><td>Every story from every source</td></tr>
+    <tr><td>Settings</td><td>On / off, how often to check, which alerts, where the icon sits</td></tr>
+  </tbody></table></div>
+  <ul>
+    <li><strong>How certain:</strong> <em>happened</em>, <em>planned or proposed, not done</em>, <em>expected</em>, <em>unconfirmed report</em>… “Government plans to buy 6,000 buses” is not an order for anyone yet.</li>
+    <li><strong>Exposure:</strong> <em>Named in the news</em> is what the story says. Anything else is <strong>inferred</strong> from the company's business; <em>indirect</em> is a looser link.</li>
+    <li><strong>Relevance:</strong> 85+ very high, 70+ high, 50+ moderate.</li>
+    <li><strong>Market:</strong> whether price and volume agree with the news so far: <em>confirms</em>, <em>disagrees</em> or <em>pending</em>.</li>
+  </ul>
+  <p>It works with rules, not an AI model, and can misread a story. Open the article first.</p></div>
+
+<h2 id="ann">📢 Announcements</h2>
+<div class="card">
+  <p>Companies' own filings on NSE, checked every 15 minutes from 05:00 to 09:15 and from 15:30 to 23:00. One card per stock and session; filings made after 09:15 belong to the next session.</p>
+  <ul>
+    <li><span class="up"><strong>▲ Bullish</strong></span> / <span class="down"><strong>▼ Bearish</strong></span>: the <em>kind</em> of filing, such as an order win or an auditor resigning. <em>Watch</em>: important, direction unknown, such as results.</li>
+    <li><strong>(+2)</strong> is the strength: 1 weak, 2 moderate, 3 strong. Alerts start at 2; weaker ones are under the Bullish, Bearish and Other tabs.</li>
+    <li>The label doesn't know the size: a tiny order and a huge one both score +2. Open <em>filing ↗</em> before reading anything into it.</li>
+  </ul></div>
+
+<h2 id="mine">★ My watchlist</h2>
+<div class="card">
+  <p>Your own stocks, with the same columns as the candidates table. Add one with ☆ on a chart or an announcement, or type it in the box.</p>
+  <ul>
+    <li><strong>📢 3 · 1 new</strong> beside a symbol: its filings and headlines of the last 3 days, and how many are new. Click to read them.</li>
+    <li><strong>✎</strong> sets the words its headlines are matched on, e.g. <em>TCS, Tata Consultancy</em>.</li>
+    <li><em>not scanned</em>: the screener doesn't follow that stock, so it has news only.</li>
+  </ul></div>
+
+<h2 id="signals">📡 Intraday signals (candlestick patterns)</h2>
+<div class="card">
+  <p>Looks for candlestick patterns on completed candles (60 minutes to start; 5, 15 and 30 too) and checks whether the indicators agree. Off until you switch it on from the 📡 button.</p>
+  <div class="scroll"><table class="doc"><thead><tr><th>Tab</th><th>Means</th></tr></thead><tbody>
+    <tr><td>Bullish confirmed / Bearish confirmed</td><td>A pattern <em>and</em> every condition: RVOL ≥ 2.5×, MACD, RSI, ADX and DI, VWAP, stronger (weaker) than NIFTY and its sector</td></tr>
+    <tr><td>Developing bullish / bearish</td><td>The pattern and the volume are there; <em>Still pending</em> says what is missing</td></tr>
+    <tr><td>Signal history</td><td>Confirmed signals of earlier candles and days</td></tr>
+  </tbody></table></div>
+  <p>Score: Strong from 80, Moderate from 65. With 60-minute candles a new signal can appear only about once an hour. Double-click a row for its chart.</p></div>
+
+<h2 class="part">Behind the scenes</h2>
+
+<h2 id="settings">Settings</h2>
+<div class="card"><p>⚙ → <a href="/settings">Settings</a> has every threshold, in groups. Most apply at once; the few that need a restart are tagged. <em>Reset</em> goes back to the default. Your values are kept in <code>data/settings.json</code> and win over
+  <code>config.py</code>.</p></div>
+
+<h2 id="backfill">Nightly backfill</h2>
+<div class="card"><p>From 21:00 on trading days the app downloads the candles it is missing: 5-minute ones for a year, daily ones for 5 years. RVOL, charts and backtests need them. If the app is always running there is nothing to do; look for the
+  <em>History backfill done</em> alert. After a day the app was off, use <strong>Run now</strong> in Settings → <em>Dhan request limits and history backfill</em>.</p></div>
+
+<h2 id="backtests">Backtests</h2>
+<div class="card">
+  <p>A backtest replays past candles and asks: would these rules have made or lost money, after costs? It changes nothing in the live screener. You don't need it daily: run it after changing strategy settings, or about once a month, outside market hours.</p>
+  <div class="scroll"><table class="doc"><thead><tr><th>For</th><th>Command (Windows)</th><th>Result</th></tr></thead><tbody>
+    <tr><td>Strong Momentum, Early Breakout, Sector Leaders</td><td><code>scripts\run.bat backtest.py</code></td><td>⚙ → <a href="/backtests">Backtests</a> (this page only shows results)</td></tr>
+    <tr><td>Trade setups</td><td><code>scripts\run.bat backtest_setups.py</code></td><td>In the terminal, and <code>data\backtests\setups\</code></td></tr>
+  </tbody></table></div>
+  <p>Look first at the average result per trade <em>after</em> costs, and at how many trades there were: under about 100 says very little. If you change settings, choose them on one period and check them on another.</p></div>
+
+<h2 id="keys">Keyboard</h2>
+<div class="card scroll"><table class="doc"><tbody>
+  <tr><td><kbd>A</kbd></td><td>Alerts</td></tr><tr><td><kbd>E</kbd></td><td>News</td></tr><tr><td><kbd>N</kbd></td><td>Announcements</td></tr>
+  <tr><td><kbd>W</kbd></td><td>My watchlist</td></tr><tr><td><kbd>I</kbd></td><td>Intraday signals</td></tr><tr><td><kbd>Esc</kbd></td><td>Close the chart, a menu or the alerts</td></tr>
+</tbody></table><p class="muted" style="font-size:13.5px">The letters do nothing while you type in a box.</p></div>
+
+<h2 id="words">Words used</h2>
+<div class="card scroll"><table class="doc"><tbody>
+  <tr><td>ATR</td><td>Average True Range: how much the stock normally moves in one candle. Used to set distances that suit each stock</td></tr>
+  <tr><td>Breakout</td><td>Price going above a level it had stayed under. A breakdown is the opposite</td></tr>
+  <tr><td>Completed candle</td><td>A candle whose time is over. Signals use only these, so they don't appear and vanish while a candle forms</td></tr>
+  <tr><td>Opening range (OR)</td><td>The high and low of the first 15 minutes; ORH is its high</td></tr>
+  <tr><td>PDH / PDL</td><td>Previous day's high / low</td></tr>
+  <tr><td>Long / Short</td><td>Buying first, to gain from a rise / selling first, to gain from a fall</td></tr>
+  <tr><td>R</td><td>The amount risked, from entry to stop. +2R = twice that gained</td></tr>
+  <tr><td>RRR</td><td>Risk : reward ratio</td></tr>
+  <tr><td>RS</td><td>Relative strength: how much better or worse than NIFTY or the sector. Not the same as RSI</td></tr>
+  <tr><td>RVOL</td><td>Relative volume: today's trading against the usual amount</td></tr>
+  <tr><td>Square off</td><td>Closing an intraday position before the market closes</td></tr>
+  <tr><td>Support / resistance</td><td>Prices where falls / rises have stopped before</td></tr>
+  <tr><td>VWAP</td><td>The day's average price, weighted by volume</td></tr>
+</tbody></table></div>
+
+<h2 id="wrong">Something looks wrong</h2>
+<div class="card scroll"><table class="doc"><thead><tr><th>You see</th><th>Usually</th></tr></thead><tbody>
+  <tr><td>Empty tables</td><td>The market is closed, a filter is set, or (before about 09:45) there are too few candles yet</td></tr>
+  <tr><td>“—” in a cell</td><td>Not enough data for that indicator. Hover it for what is missing</td></tr>
+  <tr><td>A yellow or red banner</td><td>Read it first: it says what is wrong and whether you need to do anything</td></tr>
+  <tr><td>“The computer was asleep (or the app was frozen)”</td><td>The computer slept, or on Windows someone clicked inside the black console window, which pauses the app: press <kbd>Esc</kbd> there</td></tr>
+  <tr><td>“The screener was updated”</td><td>Press <strong>Reload</strong>, then click the page once to switch sound back on</td></tr>
+  <tr><td>No sound</td><td>⚙ → <em>Enable sound &amp; notifications</em>; browsers block sound until you click</td></tr>
+  <tr><td>A price differs from another site</td><td>A few paise is normal. A clearly wrong candle is worth reporting</td></tr>
+</tbody></table></div>
+
+<div class="note">A high score means <em>many indicators agree right now</em>, not that the price will go up. The thresholds are starting rules, not proven ones: a <a href="#backtests">backtest</a> is how you check whether a setup has paid off on past data.</div>
+
+<p class="muted" style="font-size:13px;margin-top:24px">Defaults as of 28 December 2026, from <code>config.py</code>. If you change them in <a href="/settings">Settings</a>, the dashboard's <em>How to read this</em> panel shows the new values; this page doesn't.</p>
 
 </main>
 </body>

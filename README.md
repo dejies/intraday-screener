@@ -600,7 +600,7 @@ The app must be running at night for this. On a Windows PC, set it not to sleep 
 | **Alert bar** (bottom of the page) | the newest alert in one line, flashing in its severity colour, with the unread counts; click it, the 🔔 badge or press <kbd>A</kbd> to open the alert centre, <kbd>Esc</kbd> or <kbd>A</kbd> to close it, drag its top edge to resize (see [Alert centre](#alert-centre)) |
 | **Settings** (`/settings`) | see below |
 | **Backtests** (`/backtests`) | saved `backtest.py` runs: variants in-sample vs out-of-sample, equity curve, breakdowns, trades (see [Backtesting](#backtesting)) |
-| **How to read** (`/how-to-read`, opens in a new tab) | a guide to the candidates table: every column, what its colours, dots and tags mean, the setup-score parts, each strategy's checks and one row read end to end, drawn with the dashboard's own styles. It shows the default thresholds; the *How to read this* panel below the tables uses your current settings |
+| **How to read** (`/how-to-read`, opens in a new tab) | a guide to the whole app: the header, every table and its colours, the candidates table column by column, stop-loss columns, Breakout watch, Trade setups, the chart, alerts, each window, backtests, shortcuts and a glossary. It shows the default thresholds; the *How to read this* panel below the tables uses your current settings |
 
 The chart's indicators are calculated on the server from completed candles (the browser only draws
 them), so the chart and the tables never disagree. In live-feed mode the table's VWAP is the
@@ -1382,6 +1382,6 @@ static/js/scanner.js    the 📡 Signals header control and the Intraday signals
 static/js/floatwin.js   dragging and placing those windows (top half opens downwards, bottom half upwards)
 static/settings.html    settings page (static/js/settings.js)
 static/backtests.html   saved backtest runs (static/js/backtests.js)
-static/how-to-read.html the How to read guide to the candidates table (static, no scripts)
+static/how-to-read.html the How to read guide to the whole app (static, no scripts)
 tests/                  pytest suite
 ```
