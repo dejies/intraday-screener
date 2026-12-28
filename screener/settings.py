@@ -27,7 +27,7 @@ GATES = {
 GROUPS = ["Universe and session", "Strategies", "Setup score", "Hard filters and votes", "Indicators and timeframes",
           "Candidates", "Alerts", "Refresh intervals", "Access token", "Dashboard", "News", "Breakout watch",
           "Announcements", "Stock list", "Dhan request limits and history backfill", "Signal scanner",
-          "Stop-loss and target levels", "Trade setups"]
+          "Stop-loss and target levels", "Trade setups", "Stock Discovery and results"]
 
 
 def F(key, label, type_, group, **kw) -> dict:
@@ -306,6 +306,7 @@ def _fields() -> list[dict]:
     f += _signal_scanner_fields(GROUPS[15])
     f += _risk_fields(GROUPS[16])
     f += _setup_fields(GROUPS[17])
+    f += _discovery_fields(GROUPS[18])
     for x in f:
         x.setdefault("restart", False)
     return f
@@ -454,6 +455,22 @@ def _setup_fields(g: str) -> list[dict]:
           F("SETUPS_WATCH_MAX", "List at most this many setups still waiting for a signal", "int", g, min=0, max=500),
           F("SETUPS_KEEP_MINUTES", "Finished setups stay in the table (min)", "int", g, min=0, max=400), F("SETUPS_REFRESH_SECONDS", "Check prices every (s)", "float", g, min=0.5, max=30)]
     return f + [F(f"SETUPS_WEIGHTS.{k}", f"Confidence weight: {k.replace('_', ' ')}", "int", g, min=0, max=100) for k in WEIGHTS]
+
+
+def _discovery_fields(g: str) -> list[dict]:
+    """Settings → Stock Discovery and results (screener/discovery/, screener/financial_results/): all apply while the app runs."""
+    from .discovery.config import CATALYST_WEIGHTS, SIGNALS, UNIVERSES
+    f = [F("DISCOVERY_ENABLED", "Stock Discovery ON", "bool", g), F("DISCOVERY_UNIVERSE", "Stocks", "choice", g, options=list(UNIVERSES), help="watchlist = My watchlist only; your watchlist stocks are always included")]
+    f += [F(f"DISCOVERY_SIGNALS.{k}", f"Signal on: {n}", "bool", g) for k, n in SIGNALS.items()]
+    f += [F(f"DISCOVERY_WEIGHTS.{k}", f"Weight: {n}", "int", g, min=0, max=100) for k, n in SIGNALS.items()]
+    f += [F(f"DISCOVERY_CATALYST_WEIGHTS.{k}", f"Catalyst score, weight: {k.replace('_', ' ')}", "int", g, min=0, max=100) for k in CATALYST_WEIGHTS]
+    return f + [F("DISCOVERY_MIN_PRICE", "Price from (₹)", "float", g, min=0, max=1e6), F("DISCOVERY_MAX_PRICE", "Price to (₹, 0 = no limit)", "float", g, min=0, max=1e6),
+                F("DISCOVERY_MIN_TURNOVER_CR", "Average traded value a day at least (₹ crore)", "float", g, min=0, max=1e5), F("DISCOVERY_NEAR_PCT", "Approaching a level: within (%)", "float", g, min=0.05, max=5),
+                F("DISCOVERY_EARLY_RVOL", "Early: day RVOL from (×)", "float", g, min=1, max=20), F("DISCOVERY_EARLY_MAX_MOVE", "Early: moved at most (% today)", "float", g, min=0.5, max=20),
+                F("DISCOVERY_MOMENTUM_RVOL", "Momentum confirmed: day RVOL from (×)", "float", g, min=1, max=20), F("DISCOVERY_FRESH_HOURS", "News is fresh for (hours)", "float", g, min=1, max=72),
+                F("DISCOVERY_ALERT_SCORE", "Alert from this score (0 = none)", "int", g, min=0, max=100), F("DISCOVERY_REFRESH_SECONDS", "Re-score every (s)", "float", g, min=1, max=120),
+                F("RESULTS_ENABLED", "Collect quarterly results from NSE's feed", "bool", g), F("RESULTS_POLL_MINUTES", "Check the results feed every (min)", "int", g, min=2, max=240),
+                F("RESULTS_STRONG_GROWTH", "Growth that counts as strong (%)", "float", g, min=5, max=200)]
 
 
 FIELDS = _fields()
@@ -653,6 +670,12 @@ def cross_checks(cfg) -> dict[str, str]:
         errs["SETUPS_BOOK_2"] = "targets 1 and 2 together can book at most the whole position (1)"
     if sum((getattr(cfg, "SETUPS_WEIGHTS", None) or {"x": 1}).values()) <= 0:
         errs["SETUPS_WEIGHTS.rvol"] = "at least one weight must be above 0"
+    for k in ("DISCOVERY_WEIGHTS", "DISCOVERY_CATALYST_WEIGHTS"):
+        w = getattr(cfg, k, None)
+        if w and sum(w.values()) <= 0:
+            errs[f"{k}.{next(iter(w))}"] = "at least one weight must be above 0"
+    if getattr(cfg, "DISCOVERY_MAX_PRICE", 0) and getattr(cfg, "DISCOVERY_MAX_PRICE", 0) <= getattr(cfg, "DISCOVERY_MIN_PRICE", 0):
+        errs["DISCOVERY_MAX_PRICE"] = "must be above the lower price (or 0 for no limit)"
     r = cfg.ALERT_RULES.get("rvol_cross", {})
     if r.get("rearm_below", 0) >= r.get("threshold", 1):
         errs["ALERT_RULES.rvol_cross.rearm_below"] = "must be below the threshold"
@@ -714,6 +737,7 @@ def apply(cfg, changes: dict, defaults: dict, reset: list[str] | None = None) ->
               "SIGNAL_SCANNER_RSI_OVERSOLD", "SIGNAL_SCANNER_RSI_LEVEL", "SIGNAL_SCANNER_RSI_OVERBOUGHT",
               "SIGNAL_SCANNER_WEIGHTS", "RISK_STOP_WEIGHTS", "RISK_TARGET_WEIGHTS", "RISK_MIN_TARGET_ATR",
               "RISK_MAX_TARGET_ATR", "RISK_LAST_ENTRY", "RISK_EXIT_TIME", "SETUPS_STRATEGIES", "SETUPS_BOOK_1", "SETUPS_BOOK_2", "SETUPS_WEIGHTS",
+              "DISCOVERY_WEIGHTS", "DISCOVERY_CATALYST_WEIGHTS", "DISCOVERY_MIN_PRICE", "DISCOVERY_MAX_PRICE",
               "NEWS_RELEVANCE_WEIGHTS", "NEWS_CRITICAL_VALUE_CR", "NEWS_HIGH_VALUE_CR"):
         if hasattr(cfg, k):
             setattr(trial, k, copy.deepcopy(getattr(cfg, k)))

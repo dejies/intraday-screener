@@ -109,7 +109,8 @@ class MyWatchlist:
             if _SYMBOL.match(sym):
                 words = s.get("words")
                 self.stocks[sym] = {"added": str(s.get("added") or ""), "words": clean_words(words) if words is not None else None,
-                                    "read_at": s.get("read_at") if isinstance(s.get("read_at"), str) else None}
+                                    "read_at": s.get("read_at") if isinstance(s.get("read_at"), str) else None,
+                                    **{k: s[k] for k, t in (("notes", str), ("tags", list), ("alerts", dict)) if isinstance(s.get(k), t)}}
         self.read_at = (data or {}).get("read_at")
 
     def _save(self) -> None:
@@ -164,6 +165,38 @@ class MyWatchlist:
             self.stocks[sym]["words"] = w if w else None          # empty = back to the company name
             self._save()
         return self.view()
+
+    # ------------------------------------------------------------ notes, tags and alerts (Stock Discovery)
+    def extras(self, symbol: str) -> dict:
+        from .discovery.watch_alerts import DEFAULTS
+        with self._lock:
+            v = self.stocks.get(symbol) or {}
+            return {"on_list": bool(v), "added": v.get("added"), "notes": v.get("notes") or "", "tags": list(v.get("tags") or []), "alerts": {**DEFAULTS, **(v.get("alerts") or {})}}
+
+    def alerts_of(self, symbol: str) -> dict:
+        with self._lock:
+            return dict((self.stocks.get(symbol) or {}).get("alerts") or {})
+
+    def set_extras(self, symbol: str, changes: dict) -> dict:
+        """{"notes": text, "tags": [..] or "a, b", "alerts": {rule: on / threshold}}: only what is given changes."""
+        from .discovery.watch_alerts import clean
+        sym, new = str(symbol or "").strip().upper(), {}
+        if "notes" in changes:
+            new["notes"] = str(changes["notes"] or "").strip()[:2000]
+        if "tags" in changes:
+            new["tags"] = clean_words(changes["tags"])
+        if "alerts" in changes:
+            if not isinstance(changes["alerts"], dict):
+                raise ValueError("alerts must be a list of conditions")
+            new["alerts"] = clean(changes["alerts"])
+        with self._lock:
+            if sym not in self.stocks:
+                raise ValueError(f"{sym or 'that'} is not on My watchlist")
+            if "alerts" in new:
+                new["alerts"] = {**(self.stocks[sym].get("alerts") or {}), **new["alerts"]}
+            self.stocks[sym].update(new)
+            self._save()
+        return self.extras(sym)
 
     def mark_read(self, symbol: str | None = None) -> dict:
         """Everything read, or one stock's news (its news window closed)."""

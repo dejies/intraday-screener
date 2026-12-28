@@ -46,6 +46,8 @@ KINDS = {
     "rvol": ("Volume spike", "setup"),
     "watch_coiling": ("Breakout watch: coiling", "setup"),
     "watch_pressing": ("Breakout watch: pressing", "setup"),
+    "watchlist": ("My watchlist", "setup"),
+    "discovery": ("Stock Discovery", "setup"),
     "feed": ("Feed", "system"),
     "data_error": ("Data error", "system"),
     "auth": ("Credentials", "system"),

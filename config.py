@@ -350,6 +350,31 @@ SETUPS_WATCH_MAX = 40            # rows without a signal yet: only the highest c
 SETUPS_KEEP_MINUTES = 45         # finished setups stay in the table this long
 SETUPS_REFRESH_SECONDS = 1
 
+# --- Stock Discovery (screener/discovery/, docs/stock-discovery.md) and quarterly results (screener/financial_results/).
+# Everything but the two downloads below comes from what the screener already measures. Weights and limits are untested
+# starting values from the spec.
+DISCOVERY_ENABLED = True
+DISCOVERY_WEIGHTS = {"catalyst": 20, "volume": 25, "breakout": 20, "relative_strength": 20, "participation": 15}
+DISCOVERY_SIGNALS = {"catalyst": True, "volume": True, "breakout": True, "relative_strength": True, "participation": True}
+DISCOVERY_CATALYST_WEIGHTS = {"financial": 30, "business": 20, "novelty": 15, "order_value": 15, "source": 10, "market": 10}
+DISCOVERY_UNIVERSE = "all"         # all (in the scan), nifty500, midcap150, smallcap250 or watchlist (My watchlist only)
+DISCOVERY_MIN_PRICE = 0.0
+DISCOVERY_MAX_PRICE = 0.0          # 0 = no limit
+DISCOVERY_MIN_TURNOVER_CR = 1.0    # average traded value a day, Rs crore
+DISCOVERY_NEAR_PCT = 0.5           # price this close to a level = approaching it (PRE_BREAKOUT)
+DISCOVERY_EARLY_RVOL = 1.5
+DISCOVERY_EARLY_MAX_MOVE = 4.0     # % today: after a bigger move it isn't early any more
+DISCOVERY_MOMENTUM_RVOL = 2.0
+DISCOVERY_FRESH_HOURS = 24
+DISCOVERY_ALERT_SCORE = 85         # an alert when a stock with a stage reaches this score (0 = none)
+DISCOVERY_REFRESH_SECONDS = 5
+DELIVERY_ENABLED = True            # NSE's daily delivery file, once per session in the evening
+DELIVERY_URL = "https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_{day}.csv"
+RESULTS_ENABLED = True             # NSE's feed of quarterly results (its 20 newest filings) and each filing's XBRL file
+RESULTS_FEED_URL = "https://nsearchives.nseindia.com/content/RSS/Integrated_Filing_Financials.xml"
+RESULTS_POLL_MINUTES = 5
+RESULTS_STRONG_GROWTH = 20         # % growth that counts as strong
+
 # --- Intraday signal scanner (screener/signal_scanner/): a plugin, OFF until you switch it on ---------------
 # Candlestick pattern + RVOL + MACD + RSI + ADX/DI + VWAP + EMA + relative strength (vs NIFTY 50 and the stock's
 # sector) on completed candles of the chosen timeframes, for the stocks of the chosen NSE indices under a maximum
@@ -589,6 +614,8 @@ ALERT_RULES = {
     "rvol": {"enabled": True, "severity": "MEDIUM"},                                       # 1-min Bar RVOL spike
     "watch_coiling": {"enabled": True, "severity": "LOW"},       # Breakout watch: coiling under a level
     "watch_pressing": {"enabled": True, "severity": "MEDIUM"},   # Breakout watch: pressing a level
+    "watchlist": {"enabled": True, "severity": "HIGH"},          # a condition set for a stock on My watchlist (screener/discovery/watch_alerts.py)
+    "discovery": {"enabled": True, "severity": "MEDIUM"},        # Stock Discovery: a score reaches DISCOVERY_ALERT_SCORE
     "feed": {"enabled": True, "after_seconds": 10},   # disconnected / stale this long -> CRITICAL; recovery -> LOW
     "data_error": {"enabled": True, "severity": "MEDIUM", "cooldown_min": 10},   # repeats within 10 min are counted
     "auth": {"enabled": True, "severity": "CRITICAL"},

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stock Discovery</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/static/icons/icon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/static/icons/icon-192.png">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#161a20" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="/static/css/app.css">
+<link rel="stylesheet" href="/static/css/discovery.css">
+</head>
+<body class="disc">
+<header>
+  <h1>Stock Discovery</h1>
+  <a class="btnlink" href="/">← Dashboard</a>
+  <label class="d-on"><input type="checkbox" id="dOn"> <b>On</b></label>
+  <span id="dState" class="muted" role="status"></span>
+  <span class="controls"><a class="btnlink" href="/settings">Settings</a> <a class="btnlink" href="/how-to-read#discovery">How to read</a></span>
+</header>
+<main>
+  <div id="dMsg" class="banner" hidden></div>
+  <nav class="tabs" role="tablist" id="dTabs"></nav>
+  <p id="dNote" class="muted"></p>
+  <div id="dFilters" class="filters"></div>
+  <div class="d-split"><section id="dView"></section><aside id="dDetail" hidden aria-label="Stock details"></aside></div>
+</main>
+<p class="disclaimer">For learning only. Not investment advice. A score says how many readings agree, not whether a price will rise. No order is ever placed.</p>
+<div id="dToast" class="d-toast" role="status" hidden></div>
+<script src="/static/js/discovery.js"></script>
+</body>
+</html>

@@ -136,7 +136,7 @@ def test_manifest_and_icons_are_served(stack):
         assert cl.get(icon["src"]).status_code == 200, icon["src"]
     ico = cl.get("/favicon.ico")
     assert ico.status_code == 200 and ico.content[:4] == b"\x00\x00\x01\x00"
-    for page in ("index.html", "settings.html", "backtests.html", "how-to-read.html"):
+    for page in ("index.html", "settings.html", "backtests.html", "how-to-read.html", "discovery.html"):
         html = (ROOT / "static" / page).read_text(encoding="utf-8")
         assert '<link rel="manifest" href="/manifest.webmanifest">' in html and "/static/icons/icon.svg" in html, page
     json.loads((ROOT / "static" / "manifest.webmanifest").read_text(encoding="utf-8"))
@@ -160,7 +160,7 @@ def test_the_how_to_read_guide_is_in_the_gear_menu(stack):
     import re
     ids = re.findall(r'id="([^"]+)"', page)
     assert len(ids) == len(set(ids)) and set(re.findall(r'href="#([^"]+)"', page)) <= set(ids)      # every link lands somewhere
-    for part in ("header", "sectors", "levels", "votes", "watch", "setups", "chart", "plan", "alerts", "news", "ann", "mine",
+    for part in ("header", "sectors", "levels", "votes", "watch", "setups", "discovery", "chart", "plan", "alerts", "news", "ann", "mine",
                  "signals", "backfill", "backtests", "keys"):                                       # every part of the dashboard is explained
         assert part in ids, part
     menu = cl.get("/").text
