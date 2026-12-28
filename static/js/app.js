@@ -859,18 +859,21 @@
     }
     const ordered = Object.values(META).sort((a, b) => a.order - b.order);
     const tabs = [["all", "All candidates"], ...ordered.filter((m) => m.enabled).map((m) => [m.short, m.name]),
-      ["votes", "Bullish / Bearish (votes)"], ...(s.watch ? [["watch", "Breakout watch"]] : [])];
+      ["votes", "Bullish / Bearish (votes)"], ...(s.watch ? [["watch", "Breakout watch"]] : []), ...(window.SetupsTab ? [["setups", "Trade setups"]] : [])];
+    if (window.SetupsTab) counts.setups = window.SetupsTab.count();
     if (s.watch) counts.watch = s.watch.count;
     if (!tabs.some(([k]) => k === TAB)) TAB = "all";
     const tabHtml = tabs.map(([k, name]) => `<button role="tab" data-tab="${k}" aria-selected="${k === TAB}">${esc(name)}${k === "votes" ? "" : `<span class="n">${counts[k] || 0}</span>`}</button>`).join("");
     if ($("tabs")._html !== tabHtml) { $("tabs").innerHTML = tabHtml; $("tabs")._html = tabHtml; }
-    const votes = TAB === "votes", watchTab = TAB === "watch";
-    $("votesGrid").hidden = !votes; $("candWrap").hidden = votes || watchTab;
-    $("candLogPanel").hidden = votes || watchTab;
-    $("rowFilters").hidden = watchTab;                    // the table filters don't apply to this tab
+    const votes = TAB === "votes", setupsTab = TAB === "setups", watchTab = TAB === "watch", own = watchTab || setupsTab;
+    $("votesGrid").hidden = !votes; $("candWrap").hidden = votes || own;
+    $("candLogPanel").hidden = votes || own;
+    $("rowFilters").hidden = own;                         // the table filters don't apply to this tab
     if (window.WatchTab) {
       if (watchTab) { window.WatchTab.show($("watchTab")); window.WatchTab.updated(s.watch); } else window.WatchTab.hide();
     }
+    if (window.SetupsTab) window.SetupsTab.show(setupsTab);
+    if (setupsTab) { $("tabNote").textContent = "Signals on completed 5-min candles, entered only when price crosses the trigger, then followed to the exit. Recommendations for learning: no order is placed, and confidence is not a probability of profit."; return; }
     if (watchTab) { $("tabNote").textContent = "A heads-up before a possible breakout: stocks coiling under or pressing a resistance level, and how often a breakout followed. Not a buy signal."; return; }
     if (votes) { $("tabNote").textContent = "The original view: bullish/bearish by directional votes (score out of " + SCORE_MAX + ")."; return; }
     const key = keyOf(TAB);

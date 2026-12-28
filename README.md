@@ -1251,6 +1251,14 @@ RRR, the methods used, a confidence score and a status, right after its *Chg %*.
 Direction: BUY for strategy candidates, otherwise the vote bias. No Dhan requests, and **it never places an order**.
 Confidence is not a probability of profit. Rules, settings and examples: [docs/risk-levels.md](docs/risk-levels.md).
 
+## Trade setups
+
+The **Trade setups** tab finds LONG and SHORT setups with three strategies (Morning Breakout, Pullback Continuation, High-Volume Breakout): a
+15-minute trend, a signal on a completed 5-minute candle, and an entry only when price crosses the trigger. It then follows the stop, three targets
+and the exit, and keeps the results. OFF until you tick **Find trade setups**; strategies and thresholds change without a restart. **It never places
+an order.** `backtest_setups.py` tests the same code on your saved candles; with the default settings it lost money after costs, so treat it as a
+learning tool. Rules, results and limits: [docs/trade-setups.md](docs/trade-setups.md).
+
 ## Access-token auto-renewal
 
 Dhan access tokens last 24 hours. Dhan's `RenewToken` call swaps a token that's **still valid** for a

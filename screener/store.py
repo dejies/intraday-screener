@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pandas as pd
 
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 DAILY = "D"
 
 SCHEMA = """
@@ -392,6 +392,34 @@ CREATE VIEW IF NOT EXISTS v_candles AS
 SELECT i.symbol, c.*
 FROM candles c
 LEFT JOIN instruments i ON i.security_id = c.security_id AND i.segment = c.segment;
+-- v14: trade setups (screener/trade_setups/repository.py)
+CREATE TABLE IF NOT EXISTS trading_signals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    day TEXT NOT NULL, symbol TEXT NOT NULL, security_id TEXT, strategy TEXT NOT NULL, direction TEXT NOT NULL,
+    candle TEXT NOT NULL, state TEXT NOT NULL, reason TEXT, confidence INTEGER, signal_price REAL,
+    planned_entry REAL, trigger_price REAL, stop REAL, target1 REAL, target2 REAL, target3 REAL,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    data TEXT NOT NULL                                  -- the whole setup (JSON), to carry on after a restart
+);
+CREATE UNIQUE INDEX IF NOT EXISTS trading_signals_once ON trading_signals (day, symbol, strategy, direction, candle)
+    WHERE planned_entry IS NOT NULL;
+CREATE INDEX IF NOT EXISTS trading_signals_day ON trading_signals (day, symbol);
+CREATE TABLE IF NOT EXISTS trade_records (
+    signal_id INTEGER PRIMARY KEY REFERENCES trading_signals (id),
+    day TEXT NOT NULL, symbol TEXT NOT NULL, strategy TEXT NOT NULL, direction TEXT NOT NULL,
+    entry_kind TEXT, entry_time TEXT NOT NULL, entry_price REAL NOT NULL, first_stop REAL NOT NULL, stop REAL NOT NULL,
+    target1 REAL, target2 REAL, target3 REAL, exits TEXT, exit_time TEXT, exit_reason TEXT,
+    result_r REAL, net_pct REAL
+);
+CREATE TABLE IF NOT EXISTS trade_state_history (
+    signal_id INTEGER NOT NULL REFERENCES trading_signals (id), seq INTEGER NOT NULL,
+    from_state TEXT, to_state TEXT NOT NULL, at TEXT NOT NULL, reason TEXT, price REAL,
+    PRIMARY KEY (signal_id, seq)
+) WITHOUT ROWID;
+CREATE VIEW IF NOT EXISTS strategy_performance AS
+    SELECT strategy, direction, COUNT(*) AS trades, SUM(net_pct > 0) AS wins, AVG(result_r) AS avg_r, AVG(net_pct) AS avg_net_pct,
+           SUM(CASE WHEN net_pct > 0 THEN net_pct END) AS won_pct, -SUM(CASE WHEN net_pct <= 0 THEN net_pct END) AS lost_pct
+    FROM trade_records WHERE net_pct IS NOT NULL GROUP BY strategy, direction;
 """
 
 
