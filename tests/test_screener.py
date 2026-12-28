@@ -258,12 +258,63 @@ def test_cache_fetches_only_missing_ranges():
 
     last = store.last_ts("NSE_EQ", "1", "5")
     c.intraday_candles("1", start, datetime(2026, 6, 2, 12, 0))
-    assert len(inner.calls) == 3 and inner.calls[2][0] == last   # resumes from the last (maybe partial) bar
+    assert len(inner.calls) == 3 and inner.calls[2][0] == datetime.combine(last.date(), dtime(9, 0))   # the last day again, from before its open
 
     c.intraday_candles("1", datetime(2025, 6, 1, 9, 0), end)     # 214 days older: newest chunk first
     older = inner.calls[3:]
     assert len(older) == 3 and older[0][1] == start and older[1][1] == older[0][0]
     assert store.coverage("NSE_EQ", "1", "5")[0] == datetime(2025, 6, 1, 9, 0)
+
+
+class DhanLike:
+    """Candles of any size from one-minute prices, as Dhan makes them: the minute a request starts on is left out."""
+    label = "fake"
+
+    def __init__(self, days):
+        idx = pd.DatetimeIndex(np.concatenate([pd.date_range(f"{d} 09:15", periods=375, freq="1min") for d in days]))
+        p = 1000 + np.arange(len(idx), dtype=float)
+        self.m = pd.DataFrame({"open": p, "high": p + 3, "low": p - 2, "close": p + 1, "volume": 10}, index=idx)
+        self.calls = []
+
+    def intraday_candles(self, sid, a, b, interval=5, segment="NSE_EQ", instrument="EQUITY"):
+        self.calls.append((a, b))
+        m = self.m[(self.m.index > pd.Timestamp(a)) & (self.m.index <= pd.Timestamp(b))]
+        return self.agg(m, interval)
+
+    @staticmethod
+    def agg(m, interval):
+        return m.groupby(m.index.floor(f"{interval}min")).agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"})
+
+
+@pytest.mark.parametrize("interval", [1, 5, 15])
+def test_live_candles_keep_their_first_minute(interval):
+    """OLECTRA, 28-Dec-2026: the 09:15 candle opened at 1025.95 instead of 989, because its first minute was missing."""
+    dhan, store = DhanLike(["2026-12-24", "2026-12-28"]), MarketStore(":memory:")
+    c = CachedClient(dhan, store)
+    start, t = datetime(2026, 12, 24, 9, 0), datetime(2026, 12, 28, 9, 15, 40)
+    while t < datetime(2026, 12, 28, 10, 20):
+        got, n = c.intraday_candles("1", start, t, interval), len(dhan.calls)
+        t += timedelta(minutes=5) if interval > 1 else timedelta(minutes=1)
+    want = dhan.agg(dhan.m[dhan.m.index <= t - timedelta(minutes=5 if interval > 1 else 1)], interval)
+    pd.testing.assert_frame_equal(got, want.astype(float), check_freq=False, check_names=False)
+    assert n == len(dhan.calls) and got.loc["2026-12-28 09:15", "open"] == want.loc["2026-12-28 09:15", "open"]
+
+
+def test_the_backfill_repairs_candles_stored_before_the_fix_once():
+    dhan, store = DhanLike(["2026-11-24", "2026-12-01", "2026-12-24"]), MarketStore(":memory:")
+    day = datetime(2026, 12, 1, 9, 0)
+    good = dhan.agg(dhan.m, 5)
+    bad = good.copy()
+    bad.loc["2026-12-01 09:15", "open"] += 36
+    store.upsert_candles("NSE_EQ", "1", "5", bad)
+    store.extend_coverage("NSE_EQ", "1", "5", datetime(2026, 11, 24, 9), datetime(2026, 12, 24, 16, 5))
+    c, end = CachedClient(dhan, store), datetime(2026, 12, 24, 21)
+    c.repair = True
+    assert store.load_candles("NSE_EQ", "1", "5", day, end)["open"].iloc[0] != good.loc["2026-12-01 09:15", "open"]
+    c.intraday_candles("1", datetime(2026, 11, 24, 9), end)
+    assert len(dhan.calls) == 1 and store.load_candles("NSE_EQ", "1", "5", day, end)["open"].iloc[0] == good.loc["2026-12-01 09:15", "open"]
+    c.intraday_candles("1", datetime(2026, 11, 24, 9), end)
+    assert len(dhan.calls) == 1                                          # repaired: not asked for again
 
 
 def test_cache_backfill_resumes_after_failure():

@@ -1,8 +1,8 @@
 // Floating "Announcements" window: NSE corporate filings labelled bullish / bearish by announcement_rules.json,
 // one card per stock and session (GET /api/announcements). The dashboard push carries a brief (newest alert id,
-// unread count); a new alert beeps (the dashboard's sound switch), flashes the window and opens it. The window can
-// be dragged by its title bar, opened / closed with N, and remembers where it was. Closing it marks what it
-// showed as read. Symbols the screener follows open the stock detail panel (app.js handles a.sym clicks). The search
+// unread count); a new alert beeps (the dashboard's sound switch), flashes the 📢 icon in the header (and opens the window, if you ticked that). The icon shows
+// the unread count; it or N opens the window, – puts it back. It is dragged by its title bar. A filing is read when you
+// say so: Mark as read on its card, or Mark all as read. Symbols the screener follows open the stock detail panel (app.js handles a.sym clicks). The search
 // box at the top finds a stock or a word in the session's filings: symbol, company, sector, subject, text, rule.
 (() => {
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -18,19 +18,21 @@
   const FILTERS = [["alerts", "Alerts"], ["bullish", "Bullish"], ["bearish", "Bearish"], ["other", "Other"]];
 
   let data = null, day = "", filter = store.get("anwFilter") || "alerts", showOut = false, showRules = false;
-  let open = store.get("anwOpen") === "1", sound = store.get("anwSound") !== "0", autoOpen = store.get("anwAutoOpen") !== "0";
-  let known = null, brief = null, timer = null, busy = false, fresh = new Set(), message = "", query = "";
+  let open = false, sound = store.get("anwSound") !== "0", autoOpen = store.get("anwAutoOpen") === "1";
+  let known = null, brief = null, timer = null, busy = false, again = null, fresh = new Set(), message = "", query = "";
 
   const win = document.createElement("section");
-  win.id = "annWin"; win.className = "anw"; win.hidden = true;
+  win.id = "annWin"; win.className = "anw open"; win.hidden = true;
   win.setAttribute("aria-label", "NSE corporate announcements");
   win.innerHTML = `
     <div class="anw-head" id="anwHead" title="Drag to move">
-      <button class="anw-title" id="anwToggle" aria-expanded="false" aria-controls="anwBody" title="Open or close (keyboard: N)"><span class="chev">▲</span> 📢 Announcements</button>
+      <span class="anw-title">📢 Announcements</span>
       <span class="anw-counts" id="anwCounts"></span>
       <button class="anw-icon" id="anwSound" title="Sound for new announcement alerts (uses the dashboard's sound switch)">🔔</button>
+      <button id="anwRead" class="win-read" title="Mark every filing of this session as read">Mark all as read</button>
+      <button class="tclose" id="anwClose" title="Back to the icon (N)" aria-label="Minimise to the icon">–</button>
     </div>
-    <div class="anw-body" id="anwBody" hidden>
+    <div class="anw-body" id="anwBody">
       <div class="anw-search" id="anwSearchRow" hidden>
         <input id="anwSearch" type="search" placeholder="Search symbol, company or filing text" autocomplete="off" spellcheck="false"
           aria-label="Search the announcements">
@@ -44,22 +46,22 @@
 
   // ---------------------------------------------------------------- position: dragged by the title bar (floatwin.js);
   // in the top half of the screen it opens downwards, so the title bar stays on screen
-  const fw = window.FloatWin(win, head, body, { key: "anwPos", side: "right", ignore: "#anwSound" });
+  const fw = window.FloatWin(win, head, body, { key: "anwPos", side: "right", ignore: "button", initial: { x: 16, top: 76 } });
+  const icon = window.HeaderIcon("annIcon", "Announcements", "N");
   const place = fw.place;
 
   // ---------------------------------------------------------------- open / close
-  function setOpen(v, byUser = false) {
-    if (open && !v && byUser) markShownRead();          // closing = "I've seen these"
+  function setOpen(v) {
     open = v;
-    store.set("anwOpen", v ? "1" : "0");
-    win.classList.toggle("open", v);
-    body.hidden = !v;
-    win.querySelector("#anwToggle").setAttribute("aria-expanded", String(v));
+    win.hidden = !v;                                      // hidden, never rebuilt: it reopens as it was
+    icon.open(v);
     if (v) { load(); if (!timer) timer = setInterval(() => { if (!document.hidden && open) load(); }, 60000); }
     else { clearInterval(timer); timer = null; fresh.clear(); }
-    place();
+    if (v) { place(); fw.raise(); }
   }
-  win.querySelector("#anwToggle").addEventListener("click", () => { if (!fw.justDragged()) setOpen(!open, true); });
+  icon.el.addEventListener("click", () => setOpen(!open));
+  win.querySelector("#anwClose").addEventListener("click", () => setOpen(false));
+  win.querySelector("#anwRead").addEventListener("click", () => { markShownRead(); render(); });
   const renderSound = () => {
     const b = win.querySelector("#anwSound");
     const on = window.ScreenerSound && window.ScreenerSound.on();
@@ -71,10 +73,10 @@
   win.querySelector("#anwSound").addEventListener("click", (e) => { e.stopPropagation(); sound = !sound; store.set("anwSound", sound ? "1" : "0"); renderSound(); });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "n" && e.key !== "N") return;
-    if (e.metaKey || e.ctrlKey || e.altKey || win.hidden) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || icon.el.hidden) return;
     const t = e.target;
     if (t && (t.isContentEditable || ["INPUT", "SELECT", "TEXTAREA"].includes(t.tagName))) return;
-    setOpen(!open, true);
+    setOpen(!open);
   });
 
   // ---------------------------------------------------------------- data
@@ -87,7 +89,7 @@
     return res.json();
   }
   async function load(notify = false) {
-    if (busy) return;
+    if (busy) { again = again || { notify: false }; again.notify = again.notify || notify; return; }
     busy = true;
     try {
       data = await fetchView(day);
@@ -101,14 +103,15 @@
       data = data || { available: false, reason: `Couldn't load the announcements: ${e}` };
     } finally { busy = false; }
     render();
+    if (again) { const a = again; again = null; load(a.notify); }      // asked for meanwhile (e.g. Mark as read): this answer may be older
   }
   function alertNew(cards) {
     cards.forEach((c) => fresh.add(c.key));
     const bull = cards.some((c) => c.sentiment === "bullish" || c.sentiment === "mixed");
     if (sound && window.ScreenerSound) window.ScreenerSound.beep(bull ? "up" : "down");
-    win.classList.remove("flash"); void win.offsetWidth; win.classList.add("flash");
+    icon.flash();
     if (autoOpen && !open) setOpen(true);
-    fw.raise();                                           // new filings come to the front
+    if (open) { win.classList.remove("flash"); void win.offsetWidth; win.classList.add("flash"); fw.raise(); }     // new filings come to the front
   }
   const words = () => query.toLowerCase().split(/\s+/).filter(Boolean);
   function haystack(c) {                                // what the search looks in, built once per card
@@ -134,6 +137,7 @@
   async function markRead(ids) {
     if (!ids.length) return;
     try { await post("/api/announcements/seen", { ids }); } catch { /* next load shows them again */ }
+    if (open) load();
   }
   function markShownRead() {
     if (!data || !data.cards) return;
@@ -144,6 +148,9 @@
   // ---------------------------------------------------------------- rendering
   function renderHead() {
     const b = brief || {};
+    icon.count(b.unseen || 0, [b.bullish ? `${b.bullish} bullish` : "", b.bearish ? `${b.bearish} bearish` : "", b.problem ? "the last check failed" : ""].filter(Boolean).join(", "));
+    icon.el.classList.toggle("warn", !!b.problem);
+    win.querySelector("#anwRead").disabled = !b.unseen;
     const parts = [];
     if (b.bullish) parts.push(`<span class="up" title="Bullish alerts">▲${b.bullish}</span>`);
     if (b.bearish) parts.push(`<span class="down" title="Bearish alerts">▼${b.bearish}</span>`);
@@ -183,7 +190,8 @@
         ${c.unseen ? '<span class="anw-new">new</span>' : ""}<span class="anc-time">${esc(c.updated)}</span></div>
       <div class="muted anc-meta">${meta}</div>
       ${c.band_note ? `<div class="anc-band">${esc(c.band_note)}</div>` : ""}
-      <ul class="anc-ev">${c.events.map(eventHtml).join("")}</ul></article>`;
+      <ul class="anc-ev">${c.events.map(eventHtml).join("")}</ul>
+      ${c.unseen ? '<button class="ackbtn anc-read" data-read="1">Mark as read</button>' : ""}</article>`;
   }
   function statusHtml() {
     const s = data.schedule || {}, l = data.last;
@@ -236,7 +244,6 @@
       ${c.outside_band && !words().length ? `<div class="muted anw-pad">${c.outside_band} stock${c.outside_band === 1 ? "" : "s"} outside your price band (₹${num(st.min_price, 0)}–${st.max_price ? "₹" + num(st.max_price, 0) : "any"}) ${showOut ? "shown" : "hidden"} · <a href="#" id="anwOut">${showOut ? "hide" : "show"}</a></div>` : ""}
       <div class="anw-list">${cards.map(cardHtml).join("") || `<p class="muted anw-pad">${empty}</p>`}</div>
       <div class="anw-foot muted">
-        <button id="anwRead" ${c.unseen ? "" : "disabled"}>Mark all read</button>
         <label title="Open this window when a new alert arrives"><input type="checkbox" id="anwAuto" ${autoOpen ? "checked" : ""}> open on new alerts</label>
         <a href="#" id="anwRulesBtn">${showRules ? "hide rules" : "rules"}</a> · <a href="/settings#Announcements">settings</a>
         <span>Alerts: ${esc((st.alert_on || []).join(", ") || "none")}, score ≥ ${esc(st.min_weight)}. From ${esc(data.source)}. Keyword rules, not advice.</span>
@@ -255,11 +262,10 @@
       catch (err) { message = `failed: ${err}`; }
       await load(true); setTimeout(() => { message = ""; render(); }, 8000); return;
     }
-    if (e.target.id === "anwRead") { markShownRead(); render(); return; }
     if (e.target.id === "anwRulesBtn") { e.preventDefault(); showRules = !showRules; render(); return; }
     if (e.target.id === "anwOut") { e.preventDefault(); showOut = !showOut; render(); return; }
     const card = e.target.closest(".anc");
-    if (card && !e.target.closest("a")) {
+    if (card && e.target.closest("[data-read]")) {
       const c = (data.cards || []).find((x) => x.key === card.dataset.key);
       if (c && c.unseen) { markRead(c.ids); c.unseen = false; fresh.delete(c.key); if (brief && brief.unseen) brief.unseen--; render(); }
     }
@@ -277,8 +283,8 @@
   window.AnnounceWindow = {
     // app.js calls this with every snapshot: null = announcements switched off on the server
     updated(b) {
-      if (!b) { win.hidden = true; return; }
-      if (win.hidden) { win.hidden = false; setOpen(open); }
+      icon.el.hidden = !b;
+      if (!b) { if (open) setOpen(false); return; }
       brief = b;
       if (known === null) { known = b.latest || 0; renderHead(); return; }    // first look: old alerts don't beep
       if ((b.latest || 0) > known) load(true);

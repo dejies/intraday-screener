@@ -57,14 +57,17 @@ class CompanyIndex:
     """name -> symbol for every listed company (watchlist.csv) plus the aliases of company_relationships.json. The longest
     name wins, so 'Hindustan Zinc' is never also 'Hindustan ...'."""
 
-    def __init__(self, listing_rows: dict[str, dict], companies: dict[str, dict], common: set[str]):
+    def __init__(self, listing_rows: dict[str, dict], companies: dict[str, dict], common: set[str], shared=()):
         self.names: dict[tuple, tuple] = {}                # name words -> (symbol, role, needs a share word?)
         self.longest = 1
         every = [[w for w in self._words(re.sub(r"\([^)]*\)", " ", r.get("company") or "")) if w not in ("limited", "ltd")] for r in listing_rows.values()]
+        every = [w[1:] if len(w) > 1 and w[0] == "the" else w for w in every]
         pairs, freq = Counter(tuple(w[:2]) for w in every), Counter(w[0] for w in every if w)
         for sym, r in listing_rows.items():
             words = self._words(re.sub(r"\([^)]*\)", " ", r.get("company") or ""))
             words = [w for w in words if w not in ("limited", "ltd")]
+            if len(words) > 1 and words[0] == "the":
+                words = words[1:]                          # the press writes "Federal Bank", not "The Federal Bank"
             short = words[:-1] if len(words) > 2 and words[-1] in ("company", "corporation", "industries", "technologies", "india") else None
             # "Swan Defence" for Swan Defence and Heavy Industries: two words, when no other company starts with them
             lead = tuple(words[:2])
@@ -73,6 +76,9 @@ class CompanyIndex:
                 if cut and cut[-1] not in ("of", "and", "the") and not (len(cut) == 1 and len(cut[0]) < 4):
                     # one ordinary word ("Trident", "Page") counts only as "Trident shares" / "Trident Ltd"
                     self._add(cut, sym, "company", len(cut) == 1 and (cut[0] in common or len(cut[0]) < 6))
+        # one name for several listed companies ("Tata Motors"): told apart by the other words, else all of them
+        self.shared = {tuple(self._words(x["name"])): [(s, re.compile("|".join(phrase_regex(p) for p in ps), re.I))
+                                                       for s, ps in x["companies"].items() if s in listing_rows] for x in shared}
         self.patterns: list[tuple] = []
         # a company's own names first: news about a listed subsidiary is about it, not its parent
         for role, key in (("company", "aliases"), ("company", "brands"), ("subsidiary", "subsidiaries"), ("joint_venture", "joint_ventures")):
@@ -121,9 +127,12 @@ class CompanyIndex:
                 shout = n == 1 and len(flat[i][1]) >= 4 and flat[i][1].isupper() and not text.isupper()      # "NBCC bags ..."
                 if share and not shout and not _SHARE_WORD.match(text[end:]):
                     continue
-                if sym not in seen:
-                    seen.add(sym)
-                    out.append({"symbol": sym, "role": role, "at": flat[i][2], "end": end, "name": text[flat[i][2]:end]})
+                both = self.shared.get(tuple(x[0] for x in flat[i:i + n]))
+                syms = [s for s, rx in both or () if rx.search(text)] or [s for s, _ in both or ()] or [sym]
+                for s in syms:
+                    if s not in seen:
+                        seen.add(s)
+                        out.append({"symbol": s, "role": role, "at": flat[i][2], "end": end, "name": text[flat[i][2]:end], "unclear": len(syms) > 1})
                 i += n - 1
                 break
             i += 1

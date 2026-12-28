@@ -89,7 +89,7 @@ class CompanyRelationships:
             return False
         self.themes, self.by_id = themes, {t.id: t for t in themes}
         self.companies = {str(s).upper(): c for s, c in (data.get("companies") or {}).items() if isinstance(c, dict)}
-        self.index = CompanyIndex(self.rows, self.companies, set(data.get("common_names") or ()))
+        self.index = CompanyIndex(self.rows, self.companies, set(data.get("common_names") or ()), data.get("shared_names") or ())
         self.version += 1
         if self.repo is not None:
             self.repo.save_companies({s: c for s, c in self.companies.items() if s in self.rows},

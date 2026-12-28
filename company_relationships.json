@@ -9,6 +9,7 @@
   "  companies: symbol, relationship, strength (0-1: how much of the business depends on it), note (shown as the reason), effect (-1 = loses when the theme's news is good or its price rises).",
   "  relationship: direct_manufacturer, direct_service_provider (direct); supplier, raw_material_supplier, technology_provider, parent, subsidiary, joint_venture, industry_beneficiary, competitor, negatively_affected (indirect).",
   "companies: symbol -> aliases (names the press uses), subsidiaries, joint_ventures, parent, brands, products, services, segments, customers, government_contracts, competitors, keywords. All optional.",
+  "shared_names: one name used for several listed companies; the words tell them apart, otherwise all are listed.",
   "common_names: one-word company names that are ordinary words; they count only next to 'shares', 'stock' or 'Ltd'.",
   "",
   "Written from general knowledge of these companies in December 2026, not from their filings. Check an entry before relying on it."
@@ -599,5 +600,8 @@
   "YESBANK": {"aliases": ["Yes Bank"]},
   "ZYDUSLIFE": {"aliases": ["Zydus"]}
  },
+ "shared_names": [
+  {"name": "Tata Motors", "companies": {"TMPV": ["car*", "suv*", "sedan*", "hatchback*", "passenger", "pv", "ev", "evs", "nexon", "punch", "harrier", "curvv", "sierra", "nano", "jlr", "jaguar", "land rover"], "TMCV": ["truck*", "bus", "buses", "e bus*", "commercial", "cv", "cvs", "lorr*", "tipper*", "iveco"]}}
+ ],
  "common_names": ["airan", "alembic", "antarctica", "astral", "bosch", "cheviot", "coastal", "cupid", "delta", "eternal", "ethos", "glottis", "mazda", "midwest", "moil", "nile", "odyssey", "premier", "raymond", "sis", "skipper", "swan", "symphony", "take", "til", "titan", "trent", "trident", "ucal", "urban", "vedanta", "yogi"]
 }

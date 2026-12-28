@@ -1,4 +1,4 @@
-// Floating windows (Announcements, My watchlist and its news window): dragged by the title bar, the place remembered
+// Floating windows (News, Announcements, My watchlist and its news window): dragged by the title bar, the place remembered
 // per window, a double-click on the bar puts it back. Where it opens depends on where you left it: in the top half of
 // the screen it opens downwards (the title bar stays put), in the bottom half upwards, and its height is limited to
 // the room there, so the title bar never leaves the screen and the window can always be closed again.
@@ -82,4 +82,21 @@ window.FloatWin = function FloatWin(win, head, body, opts) {
   };
   win.addEventListener("pointerdown", raise, true);
   return { place, raise, justDragged: () => dragged };
+};
+
+// The header icon a window opens from and goes back to: a badge with the unread count, and a flash when something new
+// arrives.   const icon = HeaderIcon("annIcon", "Announcements", "N");  icon.count(3);  icon.open(true);  icon.flash()
+window.HeaderIcon = function HeaderIcon(id, name, key) {
+  const el = document.getElementById(id), badge = el.querySelector(".ni-badge");
+  return {
+    el,
+    count(n, extra = "") {
+      badge.textContent = n > 99 ? "99+" : String(n);
+      el.classList.toggle("has", n > 0);
+      el.title = `${name}: ${n} unread${extra ? ` · ${extra}` : ""}. Click or press ${key} to open or close`;
+      el.setAttribute("aria-label", el.title);
+    },
+    open(on) { el.setAttribute("aria-expanded", String(on)); },
+    flash() { el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash"); },
+  };
 };

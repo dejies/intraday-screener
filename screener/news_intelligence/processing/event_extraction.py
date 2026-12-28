@@ -90,6 +90,8 @@ def status_of(title: str, summary: str, kind: str, official: bool) -> str:
         return "rumour"
     if SPECULATIVE.search(title):
         return "speculation"
+    if kind == "tender_announced":
+        return "proposed"                                  # announced or invited: nothing has been bought or awarded
     # "bags order to supply ..." has happened, although "to supply" lies ahead
     done = kind in ("order_received", "tender_awarded", "order_cancelled", "policy_delay", "results", "price_move", "outlook", "management") or (
         kind == "approval" and re.search(r"\b(approves|approved|clears|cleared|gets|granted|receives)\b", title, re.I))

@@ -20,8 +20,8 @@ window back to the icon. World and India news used to be a dashboard tab; it is 
 | All headlines | every story from every source, and how each source is doing |
 | Settings | the switch, the interval, when alerts count as read, where the icon sits |
 
-Alerts are kept in the database, so the badge survives a restart. They count as read when the *Alerts* tab is shown, or with
-*Read when → I mark it* only when marked. *Clear old* removes read and expired ones. An alert expires at the close of the next
+Alerts are kept in the database, so the badge survives a restart. They stay unread until you press
+*Mark as read* (or *Mark all as read*); *Settings → Read when → the window opens* reads them on opening instead. *Clear old* removes read and expired ones, and after `NEWS_KEEP_DAYS` (3) they go with their articles. An alert expires at the close of the next
 session after the news.
 
 ## Switching it on and off

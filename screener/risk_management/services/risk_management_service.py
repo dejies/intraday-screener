@@ -166,7 +166,8 @@ class RiskManagementService:
                     if sym not in trades:
                         self._put(TradeLevels(sym, TradeStatus.PENDING, "the calculation failed (see the log)"))
         with self._lock:
-            for sym in [s for s in self._rows if s not in want and not self._levels[s].entered]:
+            open_trades = self.book.all()                   # (yesterday's are gone from it)
+            for sym in [s for s in self._rows if s not in want and s not in open_trades]:
                 del self._rows[sym], self._levels[sym]      # no direction any more: it left the lists
                 self._inputs.pop(sym, None)
                 self._structures.pop(sym, None)

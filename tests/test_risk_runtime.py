@@ -211,6 +211,16 @@ def test_an_entered_trade_is_frozen_and_its_stop_never_moves_away(tmp_path):
         again.enter("AAA", 90.0)
 
 
+def test_an_entered_trade_leaves_the_table_the_next_day(tmp_path):
+    svc, eng, _ = service(tmp_path)
+    svc.cycle()
+    svc.enter("AAA")
+    eng.row("AAA")["bias"] = "neutral"
+    eng.clock["t"] = at("09:16", at("12:00").date() + timedelta(days=3))                 # the app ran over the weekend
+    svc.cycle()
+    assert row(svc) is None
+
+
 def test_entries_of_another_day_are_dropped(tmp_path):
     svc, *_ = service(tmp_path)
     svc.cycle()

@@ -132,4 +132,4 @@ class NewsIntelligencePlugin:
         """In every dashboard snapshot: the icon's badge."""
         svc = self.controller.service
         return {**self.news.brief(), "unread": self.repo.unread(), "on": self.controller.enabled, "rev": svc.rev if svc else 0,
-                "place": self.ncfg.icon_place, "latest": max((a["id"] for a in (svc.alerts.values() if svc else ()) if not a["read"]), default=0)}
+                "place": self.ncfg.icon_place, "latest": max((int(a["updated"].timestamp()) for a in (svc.alerts.values() if svc else ()) if not a["read"]), default=0)}

@@ -20,7 +20,9 @@ REGIMES = ["up", "down", "late_up", "late_down", "range"]
 
 
 def _last_weekday(d: date) -> date:
-    while d.weekday() >= 5:
+    """The latest weekday up to `d` that is not an exchange holiday (the app's demo runs with an empty holiday list)."""
+    from .market_calendar import get_calendar
+    while d.weekday() >= 5 or get_calendar().holiday_name(d):
         d -= timedelta(days=1)
     return d
 

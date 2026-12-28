@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pandas as pd
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 DAILY = "D"
 
 SCHEMA = """
@@ -53,6 +53,10 @@ CREATE TABLE IF NOT EXISTS coverage (
     PRIMARY KEY (segment, security_id, interval)
 );
 
+CREATE TABLE IF NOT EXISTS candle_repairs (     -- v13: series whose candles from before 28-Dec-2026 were fetched again (cache.py)
+    segment TEXT NOT NULL, security_id TEXT NOT NULL, interval TEXT NOT NULL, repaired_at TEXT,
+    PRIMARY KEY (segment, security_id, interval)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS alerts (
     id              INTEGER PRIMARY KEY,
     session_day     TEXT NOT NULL,
@@ -503,6 +507,15 @@ class MarketStore:
                 (segment, str(security_id), interval),
             ).fetchone()
         return (parse_ts(row[0]), parse_ts(row[1])) if row else None
+
+    def candles_repaired(self, segment: str, security_id: str, interval: str) -> bool:
+        with self._lock:
+            return self.conn.execute("SELECT 1 FROM candle_repairs WHERE segment = ? AND security_id = ? AND interval = ?",
+                                     (segment, str(security_id), interval)).fetchone() is not None
+
+    def mark_candles_repaired(self, segment: str, security_id: str, interval: str) -> None:
+        with self._lock, self.conn:
+            self.conn.execute("INSERT OR REPLACE INTO candle_repairs VALUES (?, ?, ?, ?)", (segment, str(security_id), interval, _now_text()))
 
     def extend_coverage(self, segment: str, security_id: str, interval: str, start, end) -> None:
         """Union the recorded fetched range with [start, end]. Callers only ever

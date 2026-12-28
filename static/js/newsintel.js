@@ -78,7 +78,7 @@
       ${top.length ? `<table class="ni-mini"><tbody>${top.map((s) => `<tr><td>${sym(s)}</td><td>${s.score}<span class="muted"> ${esc(s.level)}</span></td><td>${impact(s.impact)}</td><td>${market(s.market)}</td><td class="ni-rel" title="${esc(s.why)}">${esc(s.relationship)}${s.direct ? "" : ' <span class="muted">(indirect)</span>'}</td></tr>`).join("")}</tbody></table>
         <p class="ni-why">${esc(top[0].symbol)}: ${esc(top[0].why)}</p>` : '<p class="ni-why muted">No listed company is clearly concerned.</p>'}
       <div class="ni-btns"><a href="${web(e.articles[0].link)}" target="_blank" rel="noopener noreferrer" class="btnlink">Read article ↗</a>
-        ${e.stocks.length ? `<button data-stocks="${e.id}">View stocks</button>` : ""}<button data-detail="${e.id}">Details</button>${e.alert && e.alert.unread ? `<button data-read="${e.id}">Mark read</button>` : ""}</div></article>`;
+        ${e.stocks.length ? `<button data-stocks="${e.id}">View stocks</button>` : ""}<button data-detail="${e.id}">Details</button>${e.alert && e.alert.unread ? `<button data-read="${e.id}">Mark as read</button>` : ""}</div></article>`;
   }
 
   const RANK = ["critical", "high", "medium", "low"];
@@ -136,7 +136,7 @@
       <h4>Reported by ${e.articles.length} article${e.articles.length === 1 ? "" : "s"}</h4><ul class="ni-src">${e.articles.map((a) => `<li><a href="${web(a.link)}" target="_blank" rel="noopener noreferrer">${esc(a.title)} ↗</a>
         <span class="muted">${esc(a.source)}${a.official ? " · OFFICIAL" : ""} · ${a.dated === false ? "no time given, seen" : "published"} ${esc(when(a.published))}${a.updated_at ? " · changed later by the publisher" : ""} · collected ${esc((a.fetched_at || "").slice(11, 16))}</span></li>`).join("")}
         ${f.filing ? `<li><a href="${web(f.filing.link)}" target="_blank" rel="noopener noreferrer">NSE filing: ${esc(f.filing.subject)} ↗</a> <span class="muted">${esc(f.filing.symbol)} · ${esc(when(f.filing.published))}</span></li>` : ""}</ul>
-      ${e.alert && e.alert.unread ? `<button data-read="${e.id}">Mark read</button>` : ""}</div>
+      ${e.alert && e.alert.unread ? `<button data-read="${e.id}">Mark as read</button>` : ""}</div>
       <aside><h4>Latest events</h4>${near.map((x) => `<button class="ni-link" data-detail="${x.id}">${esc(when(x.published))} ${esc(x.title)}</button>`).join("")}</aside></div>`;
   }
 
