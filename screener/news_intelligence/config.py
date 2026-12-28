@@ -22,7 +22,7 @@ class NewsIntelligenceConfig:
     confirm_seconds: float = 30
     confirm_min_move_pct: float = 0.5
     confirm_min_rvol: float = 1.5
-    read_policy: str = "open"
+    read_policy: str = "manual"
     icon_place: str = "header"
     relevance_weights: dict = field(default_factory=lambda: dict(WEIGHTS))
 

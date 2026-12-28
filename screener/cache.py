@@ -16,6 +16,11 @@ from .store import DAILY, MarketStore
 log = logging.getLogger(__name__)
 
 INTRADAY_CHUNK = timedelta(days=89)     # Dhan: at most 90 days of intraday data per request
+# Dhan leaves out the minute a request starts on: asked "from 09:15:00", its 09:15 candle holds 09:16-09:20 only. So a
+# day is always asked for from before its open, never from the start of a candle.
+BEFORE_OPEN = time(9, 0)
+# Until 28-Dec-2026 the app did ask from the last candle, so candles it stored live may lack their first minute.
+REPAIR_FROM = datetime(2026, 11, 24, 9, 0)      # the app's first day
 DAILY_CHUNK = timedelta(days=1000)      # no documented daily limit; stay modest anyway
 
 
@@ -30,6 +35,7 @@ class CachedClient:
         self.store = store
         self.label = inner.label
         self.storage = store.label
+        self.repair = False              # the backfill sets it: candles stored before the fix are fetched again, once
         self.fetches = 0                 # API calls made for candles (handy for tests and logs)
 
     # ------------------------------------------------------------ passthrough
@@ -121,12 +127,16 @@ class CachedClient:
         """Fetch whatever part of [start, end] is not stored yet. Returns bars written.
 
         * Newer data: resume from the last stored bar (re-fetching it, because it may
-          have been an unfinished candle) up to `end`, oldest chunk first.
+          have been an unfinished candle) up to `end`, oldest chunk first. Intraday candles are asked for again
+          from before that day's open (see BEFORE_OPEN): the same single request, and it also replaces any
+          candle of the day that Dhan first sent incomplete.
         * Older data: from `start` up to what is stored, newest chunk first.
         Coverage is extended after every chunk, so an interrupted run resumes cleanly.
         """
         cov = self.store.coverage(segment, security_id, interval)
         written = 0
+        intraday = interval != DAILY
+        repair = self.repair and intraday and not self.store.candles_repaired(segment, security_id, interval)
         if cov is None:
             forward, backward = [(start, end)], []
         else:
@@ -137,7 +147,10 @@ class CachedClient:
                 # Always continue from what is stored (even if `start` is later) so the
                 # database never has a silent gap between old and new data.
                 last = self.store.last_ts(segment, security_id, interval)
-                forward = [(min(have_to, last) if last else have_to, end)]
+                a = min(have_to, last) if last else have_to
+                forward = [(datetime.combine(a.date(), BEFORE_OPEN) if intraday else a, end)]
+            if repair:
+                forward = [(min([a for a, _ in forward] + [max(REPAIR_FROM, have_from)]), max(end, have_to))]
 
         for a, b in forward:
             cur = a
@@ -151,6 +164,8 @@ class CachedClient:
                 prv = max(cur - chunk, a)
                 written += self._fetch_chunk(segment, security_id, interval, prv, cur, fetch, progress)
                 cur = prv
+        if repair:
+            self.store.mark_candles_repaired(segment, security_id, interval)      # (a failure above is tried again next time)
         return written
 
     def _fetch_chunk(self, segment, security_id, interval, a, b, fetch, progress) -> int:

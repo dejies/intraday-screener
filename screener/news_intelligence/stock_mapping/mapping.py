@@ -47,6 +47,8 @@ def map_stocks(event: dict, cls: dict, entities: dict, db: CompanyRelationships)
         for c in named:
             sym, sign = c["symbol"], event["sign"]
             rel, why, strength = "named", f"the news names {c['name']}", 1.0 if c["in_title"] else .7
+            if c.get("unclear"):
+                why += ", which is now two listed companies; it doesn't say which"
             if c["role"] != "company":
                 rel, why = {"subsidiary": ("parent", f"the news names its subsidiary {c['name']}"),
                             "joint_venture": ("joint_venture", f"the news names its joint venture {c['name']}")}[c["role"]]

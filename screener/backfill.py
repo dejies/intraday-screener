@@ -108,6 +108,7 @@ def run_backfill(client, series: list[tuple], *, days: int, daily_days: int, int
     if hasattr(client, "daily_sync"):
         expect, upto = daily_final(now, calendar)
         daily_to = max(daily_to, upto)               # e.g. at 21:00: up to the next trading day's 00:00
+    client.repair = True                             # candles stored before 28-Dec-2026: once per series (see cache.REPAIR_FROM)
     inner = getattr(client, "inner", client)
     t0, fetches0 = _time.monotonic(), getattr(client, "fetches", 0)
     lock = threading.Lock()

@@ -121,7 +121,7 @@ NEWS_CRITICAL_VALUE_CR = 1000           # a confirmed contract / policy of at le
 NEWS_HIGH_VALUE_CR = 250                # ... and of this, high
 NEWS_SHOW_MIN_RELEVANCE = 35            # stocks below this aren't listed
 NEWS_MAX_STOCKS = 10                    # per event
-NEWS_READ_POLICY = "open"               # alerts count as read when you open the window ("open") or only when marked ("manual")
+NEWS_READ_POLICY = "manual"             # alerts count as read only when you mark them ("manual") or when you open the window ("open")
 NEWS_ICON_PLACE = "header"              # header, left or right (floating at the edge of the screen)
 NEWS_RELEVANCE_WEIGHTS = {"business": 30, "company": 20, "event": 15, "financial": 15, "source": 10, "freshness": 10}
 # Market confirmation, from the screener's own rows

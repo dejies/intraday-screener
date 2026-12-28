@@ -83,10 +83,17 @@ class NewsRepository:
             out.append(ev)
         return out
 
+    def drop_alerts_except(self, event_ids: list[int]) -> None:
+        keep = set(event_ids)
+        with self._tx(), self.store.conn as c:
+            gone = [(r[0],) for r in c.execute("SELECT event_id FROM news_alerts").fetchall() if r[0] not in keep]
+            c.executemany("DELETE FROM news_alerts WHERE event_id = ?", gone)
+
     def prune(self, before: datetime) -> None:
+        """Events (and their alerts, read or not) go when their articles do: after NEWS_KEEP_DAYS."""
         c = self.store.conn
         with self._tx(), c:
-            old = "SELECT id FROM news_events WHERE event_date < ? AND id NOT IN (SELECT event_id FROM news_alerts WHERE is_read = 0 AND cleared_at IS NULL)"
+            old = "SELECT id FROM news_events WHERE event_date < ?"
             t = (utc_text(before),)
             for table in ("news_event_articles", "news_stock_mapping", "news_alerts"):
                 c.execute(f"DELETE FROM {table} WHERE event_id IN ({old})", t)

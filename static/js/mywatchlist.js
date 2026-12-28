@@ -2,9 +2,9 @@
 // with the screener's indicators (the same cells as the main tables, live with every push: app.js draws them). The 📢
 // link next to a symbol opens that stock's news in its own window: its NSE filings (any that isn't routine) and the
 // headlines of the news feeds that name it. The push carries a brief (your symbols, unread count, newest item); a new item
-// flashes the window, plays its own chime and opens the news. Stocks are added with the ☆ on a stock's chart panel or
-// an Announcements card, or with the box here. W opens / closes it. Both windows are dragged by their title bars
-// (floatwin.js); one left in the top half of the screen opens downwards.
+// flashes the ★ icon in the header (its badge = unread) and plays its own chime; it opens the news too, if you ticked that. Stocks are added with the ☆ on a stock's chart panel or
+// an Announcements card, or with the box here. The icon or W opens it, – puts it back. Both windows are dragged by
+// their title bars (floatwin.js).
 (() => {
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const store = {
@@ -14,22 +14,24 @@
   const SENT = { bullish: ["▲", "BULLISH"], bearish: ["▼", "BEARISH"], watch: ["●", "WATCH"], other: ["·", "FILING"] };
   const FILTERS = [["all", "All"], ["filing", "Filings"], ["news", "Headlines"]];
 
-  let open = store.get("mwOpen") === "1", sound = store.get("mwSound") !== "0", autoOpen = store.get("mwAutoOpen") !== "0";
-  let data = null, brief = null, known = null, busy = false, timer = null, loadedFor = "";
+  let open = false, sound = store.get("mwSound") !== "0", autoOpen = store.get("mwAutoOpen") === "1";
+  let data = null, brief = null, known = null, busy = false, timer = null, again = false, loadedFor = "";
   let editing = null, focusEditor = false, message = "", symbols = new Set(), rows = [];
   const NEWS = { open: false, sym: null, filter: store.get("mwFilter") || "all" };
 
   // ---------------------------------------------------------------- the main window
   const win = document.createElement("section");
-  win.id = "mwWin"; win.className = "mww"; win.hidden = true;
+  win.id = "mwWin"; win.className = "mww open"; win.hidden = true;
   win.setAttribute("aria-label", "My watchlist: your own stocks");
   win.innerHTML = `
     <div class="mww-head" id="mwHead" title="Drag to move">
-      <button class="mww-title" id="mwToggle" aria-expanded="false" aria-controls="mwBody" title="Open or close (keyboard: W)"><span class="chev">▲</span> ★ My watchlist</button>
+      <span class="mww-title">★ My watchlist</span>
       <span class="mww-counts" id="mwCounts"></span>
       <button class="mww-icon" id="mwSound" title="Chime for news about your stocks (uses the dashboard's sound switch)">🔔</button>
+      <button id="mwRead" class="win-read" title="Mark all the news about your stocks as read">Mark all as read</button>
+      <button class="tclose" id="mwClose" title="Back to the icon (W)" aria-label="Minimise to the icon">–</button>
     </div>
-    <div class="mww-body" id="mwBody" hidden>
+    <div class="mww-body" id="mwBody">
       <form class="mww-add" id="mwAddForm" autocomplete="off">
         <input id="mwAdd" type="search" list="mwSug" placeholder="Add a stock: symbol or company" spellcheck="false" aria-label="Add a stock to My watchlist">
         <datalist id="mwSug"></datalist>
@@ -40,7 +42,8 @@
   document.body.appendChild(win);
   const head = win.querySelector("#mwHead"), body = win.querySelector("#mwBody"), view = win.querySelector("#mwView");
   const input = win.querySelector("#mwAdd"), sug = win.querySelector("#mwSug");
-  const fw = window.FloatWin(win, head, body, { key: "mwPos", side: "left", ignore: "#mwSound" });
+  const fw = window.FloatWin(win, head, body, { key: "mwPos", side: "left", ignore: "button", initial: { x: 16, top: 76 } });
+  const icon = window.HeaderIcon("mwIcon", "My watchlist", "W");
 
   // ---------------------------------------------------------------- the news window (one stock, or all of them)
   const nwin = document.createElement("section");
@@ -62,15 +65,15 @@
   const stopTimer = () => { if (!open && !NEWS.open) { clearInterval(timer); timer = null; } };
   function setOpen(v, byUser = false) {
     open = v;
-    store.set("mwOpen", v ? "1" : "0");
-    win.classList.toggle("open", v);
-    body.hidden = !v;
-    win.querySelector("#mwToggle").setAttribute("aria-expanded", String(v));
+    win.hidden = !v;                                      // hidden, never rebuilt: it reopens as it was
+    icon.open(v);
     if (v) { load(); startTimer(); } else stopTimer();
     if (byUser && !v) editing = null;
-    fw.place();
+    if (v) { fw.place(); fw.raise(); }
   }
-  win.querySelector("#mwToggle").addEventListener("click", () => { if (!fw.justDragged()) setOpen(!open, true); });
+  icon.el.addEventListener("click", () => setOpen(!open, true));
+  win.querySelector("#mwClose").addEventListener("click", () => setOpen(false, true));
+  win.querySelector("#mwRead").addEventListener("click", () => markRead(null));
   function openNews(sym) {
     NEWS.open = true; NEWS.sym = sym || null;
     nwin.hidden = false;
@@ -96,7 +99,7 @@
   document.addEventListener("keydown", (e) => {
     const t = e.target;
     if (t && (t.isContentEditable || ["INPUT", "SELECT", "TEXTAREA"].includes(t.tagName))) return;
-    if (e.metaKey || e.ctrlKey || e.altKey || win.hidden) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || icon.el.hidden) return;
     if (e.key === "w" || e.key === "W") setOpen(!open, true);
     else if (e.key === "Escape" && NEWS.open && document.getElementById("detail").hidden) closeNews();
   });
@@ -109,7 +112,7 @@
     return out;
   }
   async function load() {
-    if (busy) return;
+    if (busy) { again = true; return; }
     busy = true;
     try {
       const res = await fetch("/api/mywatchlist", { cache: "no-store" });
@@ -121,6 +124,7 @@
     loadedFor = brief ? `${brief.latest}|${brief.items}|${brief.unread}` : "";
     render();
     renderNews();
+    if (again) { again = false; load(); }                  // asked for meanwhile: this answer may be older
   }
   function setSymbols(list) {
     const next = new Set(list || []);
@@ -146,10 +150,12 @@
     if (data && data.stocks) data.stocks.forEach((s) => { if (!sym || s.symbol === sym) s.unread = 0; });
     if (data) data.unread = ((data.items || []).filter((i) => i.unread)).length;
     renderHead(); render(); renderNews();
+    if (busy) again = true;
   }
   async function alertNew() {
     if (sound && window.ScreenerSound && window.ScreenerSound.watch) window.ScreenerSound.watch();
-    win.classList.remove("flash"); void win.offsetWidth; win.classList.add("flash");
+    icon.flash();
+    if (open) { win.classList.remove("flash"); void win.offsetWidth; win.classList.add("flash"); }
     await load();
     if (autoOpen) {
       const syms = [...new Set(((data && data.items) || []).filter((i) => i.unread).map((i) => i.symbol))];
@@ -190,6 +196,8 @@
   const stockOf = (sym) => ((data && data.stocks) || []).find((s) => s.symbol === sym);
   function renderHead() {
     const b = brief || {}, n = (b.symbols || []).length;
+    icon.count(b.unread || 0, n ? `${n} stock${n === 1 ? "" : "s"}` : "no stocks yet");
+    win.querySelector("#mwRead").disabled = !b.unread;
     win.querySelector("#mwCounts").innerHTML = b.unread
       ? `<span class="mww-new" title="New filings and headlines about your stocks">${b.unread} new</span>`
       : `<span class="muted">${n ? `${n} stock${n === 1 ? "" : "s"}` : "add stocks with ☆"}</span>`;
@@ -227,9 +235,8 @@
         : '<p class="muted mww-pad">No stocks yet. Add one above, or with ☆ on a stock\'s chart panel or an Announcements card.</p>'}
       <div class="mww-foot muted">
         ${stocks.length ? `<a href="#" id="mwAllNews" data-news="">📢 all news${data.unread ? ` · ${data.unread} new` : ""}</a>` : ""}
-        <button id="mwRead" ${data.unread ? "" : "disabled"}>Mark all read</button>
         <label title="Open the news when something new arrives"><input type="checkbox" id="mwAuto" ${autoOpen ? "checked" : ""}> open on new news</label>
-        <span>Indicators as in the screener's tables (a stock it doesn't scan shows news only). News: ${[src.filings ? "NSE filings" : "", src.news ? "World news headlines" : ""].filter(Boolean).join(" and ") || "off"}, last ${data.days} days. Not advice.</span>
+        <span>Indicators as in the screener's tables (a stock it doesn't scan shows news only). News: ${[src.filings ? "NSE filings" : "", src.news ? "news headlines" : ""].filter(Boolean).join(" and ") || "off"}, last ${data.days} days. Not advice.</span>
       </div>`;
     renderRows();
     const w = ed && view.querySelector("#mwWords");
@@ -247,7 +254,6 @@
     if (ed) { editing = editing === ed.dataset.edit ? null : ed.dataset.edit; focusEditor = true; render(); return; }
     if (e.target.id === "mwWordsClose") { editing = null; render(); return; }
     if (e.target.id === "mwWordsReset") { const s = editing; editing = null; await change("words", s, { words: [] }); return; }
-    if (e.target.id === "mwRead") markRead(null);
   });
   view.addEventListener("submit", async (e) => {
     if (e.target.id !== "mwWordsForm") return;
@@ -292,7 +298,7 @@
       <div class="mww-bar"><span class="wseg" role="group" aria-label="Show">${FILTERS.map(([k, t]) => `<button data-f="${k}" aria-pressed="${f === k}">${t} <span class="n">${n[k]}</span></button>`).join("")}</span>
         ${st && st.in_scan ? `<a class="sym" href="#" data-sym="${esc(st.symbol)}" title="Open ${esc(st.symbol)}'s chart">chart</a>` : ""}</div>
       <div class="mww-list">${shown.map(itemHtml).join("") || `<p class="muted mww-pad">No ${f === "news" ? "headlines" : f === "filing" ? "filings" : "filings or headlines"} about ${NEWS.sym ? esc(NEWS.sym) : "your stocks"} in the last ${data.days} day${data.days === 1 ? "" : "s"}.</p>`}</div>
-      <div class="mww-foot muted"><button id="mwnRead" ${unread ? "" : "disabled"}>Mark read</button>
+      <div class="mww-foot muted"><button id="mwnRead" ${unread ? "" : "disabled"}>Mark as read</button>
         <span>Filings: every one that isn't routine. Headlines: ${st ? `those containing ${esc(words.join(", "))}` : "those naming the stock"}. Keyword matches, not advice.</span></div>`;
     fwn.place();
   }
@@ -305,8 +311,8 @@
   window.MyWatchlist = {
     // app.js calls this with every snapshot: null = not available on the server
     updated(b) {
-      if (!b) { win.hidden = true; nwin.hidden = true; return; }
-      if (win.hidden) { win.hidden = false; setOpen(open); }
+      icon.el.hidden = !b;
+      if (!b) { if (open) setOpen(false); nwin.hidden = true; return; }
       brief = b;
       setSymbols(b.symbols);
       if (known === null) { known = b.latest || ""; renderHead(); return; }    // first look: what was there doesn't chime

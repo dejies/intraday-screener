@@ -477,7 +477,11 @@ def create_app(engine: ScreenerEngine, cfg=None, settings_path: Optional[Path] =
                 return JSONResponse({"error": f"No candles stored for this chart yet, and {rate_limit_reason(exc)}. "
                                               f"It tries again in {CHART_RETRY_SECONDS} s.",
                                      "retry_in": CHART_RETRY_SECONDS}, status_code=503)
-            raise
+            log.warning("Chart %s %sm failed: %s", symbol, interval, exc, exc_info=True)
+            offline = "network error" in str(exc).lower()
+            return JSONResponse({"error": "The chart couldn't be loaded: " + ("no connection to Dhan. Check the internet connection" if offline
+                                                                             else f"{type(exc).__name__} (details in the log)") + ". It tries again in a minute.",
+                                 "retry_in": 60}, status_code=502)
         return data if data is not None else not_found(symbol)
 
     def _list(v: Optional[str]):

@@ -57,9 +57,12 @@ class NewsIntelligenceService:
         with self.news._data:
             articles = {k: dict(v) for k, v in self.news.items.items()}
         since = self.now() - timedelta(days=max(self.cfg.keep_days, 1))
+        self.repo.prune(since)
         with self._lock:
+            events = self.repo.load_events(since, articles)
+            self.repo.drop_alerts_except([e["id"] for e in events])      # an alert that can't be shown must not be counted
             self.alerts = self.repo.alerts()
-            for ev in self.repo.load_events(since, articles):
+            for ev in events:
                 self._remember(ev)
                 for a in ev["articles"]:
                     self.done[a["link"]] = a.get("hash")
@@ -89,6 +92,7 @@ class NewsIntelligenceService:
             try:
                 if self.db.reload():
                     log.info("News: company relationships loaded again (%d themes)", len(self.db.themes))
+                self._prune(self.now())
                 self.confirm()
             except Exception as exc:
                 self._error("market check", exc)
@@ -239,7 +243,7 @@ class NewsIntelligenceService:
     def _prune(self, now: datetime) -> None:
         cut = now - timedelta(days=self.cfg.keep_days)
         with self._lock:
-            gone = [k for k, e in self.events.items() if e["published"] < cut and (self.alerts.get(k) is None or self.alerts[k]["read"])]
+            gone = [k for k, e in self.events.items() if e["published"] < cut]
             for k in gone:
                 for x in self.events.pop(k)["articles"]:
                     self.by_link.pop(x["link"], None)
@@ -248,6 +252,9 @@ class NewsIntelligenceService:
                 self.group.drop(gone)
         if gone:
             self.repo.prune(cut)
+            with self._lock:
+                self.alerts = self.repo.alerts()
+                self.rev += 1
 
     # ---------------------------------------------------------------- market check
     def _market(self, ev: dict, rows: dict, now: datetime) -> bool:

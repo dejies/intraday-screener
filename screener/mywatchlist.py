@@ -42,7 +42,7 @@ _SYMBOL = re.compile(r"^[A-Z0-9&\-]{1,20}$")
 def default_words(company: str | None) -> list[str]:
     """The company name as headlines write it: "Tata Motors Limited" -> ["Tata Motors"]; "Maruti Suzuki India
     Limited" -> also "Maruti Suzuki" (but "Bank of India" stays whole)."""
-    name = (company or "").strip()
+    name = re.sub(r"^the\s+(?=\S+\s)", "", (company or "").strip(), flags=re.I)      # headlines write "Federal Bank"
     while True:
         short = _SUFFIX.sub("", name).strip(" ,.")
         if short == name:

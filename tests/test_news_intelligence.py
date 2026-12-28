@@ -42,6 +42,7 @@ def cfg_with(**kw):
                     for n, g in (("Alpha", "India"), ("Beta", "India"), ("Gov", "India"), ("World", "World"))]
     c.NEWS_SOURCES = ("Alpha", "Beta", "Gov", "World")
     c.NEWS_CONFIRM_SECONDS = 0.2
+    c.NEWS_READ_POLICY = "open"
     for k, v in kw.items():
         setattr(c, k, v)
     return c
@@ -211,7 +212,7 @@ def test_an_updated_article_is_read_again_and_a_confirmation_alerts_again():
 def test_the_electric_bus_example():
     cls, ents, ev, scope, stocks = read(BUS)
     assert "Electric Vehicles" in cls["categories"] and ents["quantities"] == ["6,130 buses"] and "Delhi" in ents["places"] and not ents["companies"]
-    assert ev["type"] == "tender_announced"
+    assert ev["type"] == "tender_announced" and ev["status"] == "proposed" and "Nothing has been awarded" in explain(stocks["JBMA"], ev)
     assert set(stocks) == {"JBMA", "OLECTRA", "ASHOKLEY", "TMCV", "EICHERMOT"} and scope == "sector"
     assert stocks["JBMA"]["direct"] and stocks["JBMA"]["relationship"] == "direct_manufacturer"
     assert not stocks["ASHOKLEY"]["direct"] and stocks["ASHOKLEY"]["relationship"] == "parent" and "Switch Mobility" in stocks["ASHOKLEY"]["why"]
@@ -395,6 +396,42 @@ def test_a_database_of_the_previous_version_is_upgraded_and_keeps_its_news(tmp_p
     w = World(store=MarketStore(p))
     assert w.store.conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == str(SCHEMA_VERSION)
     assert [e["title"] for e in w.run()] == [BUS]
+
+
+def test_unread_alerts_leave_with_their_articles_so_the_badge_never_counts_what_cannot_be_shown(tmp_path):
+    path = tmp_path / "m.sqlite"
+    w = World(store=MarketStore(path), alpha=rss((BUS, "", NOW)))
+    w.run()
+    w.web.sites["alpha"] = rss(("NCC wins Rs 2,000 crore order", "", NOW + timedelta(days=4)))
+    w.t += timedelta(days=4)
+    w.run()
+    assert w.plugin.repo.unread() == 1 == sum(bool(e["alert"]) for e in w.events())
+    w.store.conn.execute("INSERT INTO news_alerts (event_id, is_read, created_at) VALUES (999, 0, '2026-12-20T00:00:00Z')")      # left by an older version
+    w.store.conn.commit()
+    w.svc.initialize(threading.Event())
+    assert w.plugin.repo.unread() == 1
+
+
+def test_an_upgraded_alert_is_announced_like_a_new_one():
+    link = "https://site.example/bus"
+    w = World(alpha=rss(("JBM Auto may win electric bus order from Delhi", "", NOW, link)))
+    w.run()
+    w.plugin.controller._service = w.svc
+    first = w.plugin.brief()["latest"]
+    w.plugin.mark_read()
+    w.web.sites["alpha"] = rss(("JBM Auto wins Rs 1,500 crore electric bus order from Delhi", "", NOW, link))
+    w.run(5)
+    assert w.plugin.brief()["latest"] > first > 0
+
+
+def test_companies_called_the_and_one_name_for_two_companies():
+    for r in LISTING.rows.items():
+        name = r[1]["company"]
+        if name.lower().startswith("the "):
+            assert r[0] in {c["symbol"] for c in DB.index.find(name[4:].replace(" Limited", ""))}, name
+    find = lambda t: {c["symbol"] for c in DB.index.find(t)}                                        # noqa: E731
+    assert find("Tata Motors shares fall") == {"TMCV", "TMPV"} and find("Tata Motors launches new SUV") == {"TMPV"} and find("Tata Motors wins electric bus order") == {"TMCV"}
+    assert "doesn't say which" in read("Tata Motors shares fall")[4]["TMPV"]["why"]
 
 
 def test_an_exchange_filing_confirms_a_company_event():
